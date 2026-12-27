@@ -2,3 +2,8 @@ __pycache__/
 *.py[cod]
 toon_engine/out_3s/
 blender/
+episodes/*/audio/beats/
+episodes/*/audio/sfx/
+episodes/*/audio/master_raw.wav
+episodes/*/proof/frames/
+

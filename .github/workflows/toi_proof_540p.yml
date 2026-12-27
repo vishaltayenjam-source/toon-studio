@@ -1,0 +1,85 @@
+name: TOI Engine Gate 2 - 540p Proof Pack
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  BLENDER_VERSION: "5.2.5"
+  BLENDER_ARCHIVE: "blender-5.2.5-linux-x64.tar.xz"
+  BLENDER_URL: "https://download.blender.org/release/Blender5.2/blender-5.2.5-linux-x64.tar.xz"
+
+jobs:
+  proof-540p:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install system deps and Pillow
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb libgl1 libegl1 libglu1-mesa libxi6 libxkbcommon0 libsm6 libxrender1 python3-pip
+          python3 -m pip install --upgrade --break-system-packages pillow
+
+      - name: Cache portable Blender 5.2 LTS
+        id: cache-blender
+        uses: actions/cache@v4
+        with:
+          path: blender
+          key: blender-${{ env.BLENDER_VERSION }}-linux-x64
+
+      - name: Download and extract Blender 5.2 LTS
+        if: steps.cache-blender.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p blender
+          curl -fSL -o "${BLENDER_ARCHIVE}" "${BLENDER_URL}"
+          tar -xf "${BLENDER_ARCHIVE}" --strip-components=1 -C blender
+          rm -f "${BLENDER_ARCHIVE}"
+
+      - name: Generate 13 face decals and 7 cutaways
+        run: python3 toi_engine/cutaways.py
+
+      - name: Render 9 pulled-out 540p keyframes (CPU software GL)
+        run: |
+          LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+            xvfb-run -a ./blender/blender -b --factory-startup --python-exit-code 1 \
+            -P toi_engine/proof_pack.py
+
+      - name: Stitch 3x3 proof_sheet_540p.png
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from toi_engine.cutaways import make_contact_sheet
+
+          frames = sorted(Path("episodes/ep01_8min/proof/frames").glob("*.png"))
+          labels = [p.stem for p in frames]
+          out = Path("episodes/ep01_8min/proof/proof_sheet_540p.png")
+          make_contact_sheet(frames, labels, out, cols=3, thumb_size=(640, 360))
+          print(f"Saved {out} from {len(frames)} frames")
+          PY
+
+      - name: Upload proof pack artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ep01-proof-540p
+          path: |
+            episodes/ep01_8min/proof/proof_sheet_540p.png
+            episodes/ep01_8min/proof/frames/*.png
+          if-no-files-found: error
+
+      - name: Publish proof sheet to GitHub Release (ep01-proof-540p)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="ep01-proof-540p"
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" episodes/ep01_8min/proof/proof_sheet_540p.png --clobber
+          else
+            gh release create "${TAG}" episodes/ep01_8min/proof/proof_sheet_540p.png \
+              --title "EP01 Gate 2 Proof Pack (540p)" \
+              --notes "9-shot 540p CPU keyframe contact sheet verifying zero-armature rigs, lighting, outlines, faces, and all 4 sets."
+          fi
