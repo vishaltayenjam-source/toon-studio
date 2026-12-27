@@ -272,11 +272,10 @@ def _bg_card(title, subtitle, accent=TEAL_DK, bg=(250, 242, 228, 255)):
     for gx in range(60, W, 64):
         for gy in range(60, H, 64):
             d.ellipse([gx - 3, gy - 3, gx + 3, gy + 3], fill=(36, 22, 70, 28))
-    # Drop-shadow card frame
-    d.rounded_rectangle([48, 48, W - 28, H - 28], radius=40, fill=(36, 22, 70, 38))
+    # Outer crisp frame over warm cream blueprint background (zero dark fill hiding labels!)
     d.rounded_rectangle([36, 36, W - 40, H - 40], radius=40, outline=INK, width=14)
-    # Bold header banner with offset drop shadow
-    d.rounded_rectangle([96, 84, W - 76, 218], radius=28, fill=INK)
+    # Bold header banner with offset solid indigo drop shadow
+    d.rounded_rectangle([94, 82, W - 78, 216], radius=28, fill=INK)
     d.rounded_rectangle([84, 72, W - 88, 206], radius=28, fill=accent, outline=INK, width=10)
     d.text((130, 92), title, font=load_font(58, True), fill=WHITE)
     d.text((130, 158), subtitle, font=load_font(28, False), fill=(255, 248, 234, 255))
@@ -284,13 +283,10 @@ def _bg_card(title, subtitle, accent=TEAL_DK, bg=(250, 242, 228, 255)):
 
 
 def _draw_meter_bar(d, x, y, w, h, frac, fill_col, label, val_text):
-    # Comic drop shadow
-    d.rounded_rectangle([x + 8, y + 8, x + w + 8, y + h + 8], radius=24, fill=(36, 22, 70, 65))
+    d.rounded_rectangle([x + 8, y + 8, x + w + 8, y + h + 8], radius=24, fill=INK)
     d.rounded_rectangle([x, y, x + w, y + h], radius=24, fill=WHITE, outline=INK, width=9)
     fw = max(32, int(w * max(0.02, min(1.0, frac))))
     d.rounded_rectangle([x + 8, y + 8, x + fw - 8, y + h - 8], radius=16, fill=fill_col, outline=INK, width=5)
-    # Glossy top highlight strip inside filled bar
-    d.rounded_rectangle([x + 18, y + 14, x + fw - 18, y + h // 3], radius=8, fill=(255, 255, 255, 75))
     d.text((x + 6, y - 54), label, font=load_font(34, True), fill=INK)
     if frac < 0.72:
         d.text((x + fw + 24, y + h // 2), val_text, font=load_font(38, True), fill=INK, anchor="lm")
@@ -367,14 +363,14 @@ def make_cutaway_soccer_recoil():
 
 def make_cutaway_force_vector():
     img, d = _bg_card("FORCE LOAD: F = m × g", "SPINE & KNEE COMPRESSION — 1 G vs 10 G", TEAL_DK)
-    d.rounded_rectangle([130, 275, 910, 855], radius=36, fill=(36, 22, 70, 55))
+    d.rounded_rectangle([130, 275, 910, 855], radius=36, fill=INK)
     d.rounded_rectangle([120, 265, 900, 845], radius=36, fill=WHITE, outline=INK, width=10)
     d.text((510, 315), "1 G NORMAL", font=load_font(44, True), fill=BLUE, anchor="mm")
     d.ellipse([458, 365, 562, 469], fill=(252, 248, 248, 255), outline=INK, width=9)
     d.rounded_rectangle([442, 470, 578, 615], radius=30, fill=TEAL, outline=INK, width=9)
     _draw_arrow(d, (510, 632), (510, 718), BLUE, width=18, head=36)
     d.text((510, 780), "62 × 9.8 = 608 N", font=load_font(44, True), fill=INK, anchor="mm")
-    d.rounded_rectangle([1030, 275, 1810, 855], radius=36, fill=(36, 22, 70, 55))
+    d.rounded_rectangle([1030, 275, 1810, 855], radius=36, fill=INK)
     d.rounded_rectangle([1020, 265, 1800, 845], radius=36, fill=(255, 234, 234, 255), outline=INK, width=10)
     d.text((1410, 315), "10 G TRAINING", font=load_font(44, True), fill=RED_DK, anchor="mm")
     for ax in (1300, 1410, 1520):
@@ -405,7 +401,7 @@ def make_cutaway_stairs_math():
 
 def make_cutaway_bus_physics():
     img, d = _bg_card("RED ALERT — BRIDGE SHORTFALL", "FREE-BODY ANCHOR CHECK: 10 G IS NOT ENOUGH", RED_DK, bg=(255, 238, 234, 255))
-    d.rounded_rectangle([130, 275, 1810, 640], radius=34, fill=(36, 22, 70, 55))
+    d.rounded_rectangle([130, 275, 1810, 640], radius=34, fill=INK)
     d.rounded_rectangle([120, 265, 1800, 630], radius=34, fill=WHITE, outline=INK, width=10)
     _draw_meter_bar(d, 175, 345, 1540, 86, 0.95, RED, "BUS LOAD PULLING OVER EDGE", "9,400 KG")
     _draw_meter_bar(d, 175, 505, 1540, 86, 0.14, AMBER, "LEO @ 10 G (ANCHOR WEIGHT)", "620 KG")

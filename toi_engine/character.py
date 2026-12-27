@@ -326,21 +326,21 @@ def build_character(
         t2 = _make_hair_tuft(f"{char_id}_Tuft2", m_hair, m_out, col, (0.085, 0.065, 0.075), (-12, 22, -16))
         _attach(t2, head, loc=(0.065, 0.0, 0.505))
     elif style == "dad":
-        # Classic round spectacles + fluffy mustache + white hair side tufts!
+        # Classic round spectacles framing BOTH eyes cleanly + fluffy mustache + white hair side tufts!
         for sx in (-1.0, 1.0):
             tuft = _make_hair_tuft(f"{char_id}_SideHair_{sx}", m_hair, m_out, col, (0.065, 0.085, 0.085))
             _attach(tuft, head, loc=(sx * 0.252, 0.02, 0.295))
-            rim = _make_torus(f"{char_id}_Glass_{sx}", 0.072, 0.013, col, 22, 10)
+            rim = _make_torus(f"{char_id}_Glass_{sx}", 0.086, 0.011, col, 24, 10)
             apply_style(rim, m_out, None, 0.0)
-            _attach(rim, head, loc=(sx * 0.088, -0.270, 0.255), rot=Euler((math.radians(90), 0.0, 0.0), "XYZ"))
-        bridge = _make_rounded_box(f"{char_id}_GlassBridge", (0.048, 0.016, 0.016), 0.005, col)
+            _attach(rim, head, loc=(sx * 0.098, -0.270, 0.258), rot=Euler((math.radians(90), 0.0, 0.0), "XYZ"))
+        bridge = _make_rounded_box(f"{char_id}_GlassBridge", (0.032, 0.014, 0.014), 0.004, col)
         apply_style(bridge, m_out, None, 0.0)
-        _attach(bridge, head, loc=(0.0, -0.274, 0.255))
+        _attach(bridge, head, loc=(0.0, -0.275, 0.262))
         # Plush curved mustache cleanly below eyes
         for sx in (-1.0, 1.0):
-            mst = _make_sphere(f"{char_id}_Stache_{sx}", 0.056, (1.18, 0.48, 0.54), col, 16, 10)
-            apply_style(mst, m_hair, m_out, 0.009)
-            _attach(mst, head, loc=(sx * 0.050, -0.262, 0.168), rot=Euler((0.0, sx * math.radians(16), 0.0), "XYZ"))
+            mst = _make_sphere(f"{char_id}_Stache_{sx}", 0.052, (1.15, 0.44, 0.48), col, 16, 10)
+            apply_style(mst, m_hair, m_out, 0.008)
+            _attach(mst, head, loc=(sx * 0.048, -0.266, 0.160), rot=Euler((0.0, sx * math.radians(14), 0.0), "XYZ"))
 
     # Wide bold curved 2D face decal hugging front (-Y) of the pure round head (r_front=0.254 -> decal at 0.261!)
     face_patch = _make_curved_face_patch(f"{char_id}_FaceDecal", 0.270, 0.262, 0.260, col)

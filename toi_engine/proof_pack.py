@@ -48,8 +48,8 @@ def main():
                 "shoulder_r": (-8.0, 0.0, -14.0),
             }),
         ]),
-        # 2. SIGNATURE TOI FOREGROUND HERO CLOSE-UP (matches ref m1hapq — bold smug solid eyes, curved drawstrings, blurred cozy room!)
-        ("02_leo_face_closeup", "bedroom", False, False, False, (0.28, -1.65, 1.08), (-0.06, 0.0, 1.00), 42.0, 2.2, [
+        # 2. SIGNATURE TOI FOREGROUND HERO CLOSE-UP (generous headroom above round head!)
+        ("02_leo_face_closeup", "bedroom", False, False, False, (0.30, -2.02, 1.12), (-0.06, 0.0, 1.08), 40.0, 2.4, [
             ("leo", "smug", "#3B82F6", (0.0, 0.0, 0.0), -8.0, {
                 "shoulder_l": (-38.0, -8.0, 18.0),
                 "elbow_l": (-32.0, 0.0, 0.0),
@@ -94,8 +94,8 @@ def main():
                 "shoulder_r": (-10.0, 0.0, -36.0),
             }),
         ]),
-        # 6. Act 4 Payoff (TOI foreground rule!): bored smug Leo right beside camera, shocked Marco blurred behind!
-        ("06_act4_sled_bored", "school_gym", False, False, False, (-0.25, -2.55, 0.96), (0.12, 0.25, 0.88), 38.0, 2.5, [
+        # 6. Act 4 Payoff (TOI foreground rule!): bored smug Leo w/ clean headroom, shocked Marco blurred behind!
+        ("06_act4_sled_bored", "school_gym", False, False, False, (-0.25, -2.95, 1.04), (0.12, 0.25, 0.96), 36.0, 2.6, [
             ("leo", "bored", "#3B82F6", (-0.30, -0.65, 0.0), -8.0, {
                 "shoulder_l": (-16.0, 0.0, 26.0),
                 "head_rot": (3.0, 0.0, 8.0),
@@ -122,12 +122,12 @@ def main():
             }),
         ]),
         # 8. Act 7 Midnight Callback: 11:58 PM clock, crescent moon window, warm lamp glow, Dad & Leo close!
-        ("08_act7_midnight", "bedroom", True, True, False, (0.45, -3.35, 0.98), (0.05, 0.25, 0.74), 36.0, 3.0, [
-            ("dad", "calm", "#F5B841", (0.68, 0.15, 0.0), 34.0, {
-                "torso_rot": (14.0, 0.0, 0.0),
+        ("08_act7_midnight", "bedroom", True, True, False, (0.45, -3.45, 1.00), (0.05, 0.25, 0.78), 35.0, 3.0, [
+            ("dad", "calm", "#F5B841", (0.68, 0.15, 0.0), 18.0, {
+                "torso_rot": (12.0, 0.0, 0.0),
                 "shoulder_r": (-44.0, 0.0, -12.0),
             }),
-            ("leo", "warm", "#3B82F6", (-0.38, 0.0, 0.0), -18.0, {
+            ("leo", "warm", "#3B82F6", (-0.38, 0.0, 0.0), -16.0, {
                 "root_scale": (1.04, 1.04, 0.92),
                 "torso_rot": (8.0, 0.0, 0.0),
             }),

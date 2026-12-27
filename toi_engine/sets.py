@@ -339,7 +339,7 @@ def build_set(set_name, scene, cracked=False, night=False, fridge_lifted=False):
         fr_pivot.location = (1.88, 1.72, 0.32 if fridge_lifted else 0.0)
         fr_pivot.rotation_euler = Euler((0.0, math.radians(11.0 if fridge_lifted else 0.0), 0.0), "XYZ")
         col.objects.link(fr_pivot)
-        fb = _box("FridgeBody", (1.02, 0.88, 2.02), (0.0, 0.0, 1.01), m_fridge, col, out_mat=m_hero_out if fridge_lifted else None, bevel=0.075, thickness=0.012 if fridge_lifted else 0.0)
+        fb = _box("FridgeBody", (1.02, 0.88, 2.02), (0.0, 0.0, 1.01), m_fridge, col, out_mat=None, bevel=0.075, thickness=0.0)
         fb.parent = fr_pivot
         fd = _box("FridgeDiv", (1.04, 0.05, 0.035), (0.0, -0.43, 1.36), m_handle, col, bevel=0.01)
         fd.parent = fr_pivot
