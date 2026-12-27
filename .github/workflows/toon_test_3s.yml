@@ -1,0 +1,127 @@
+name: Toon 3D 3s Test Render
+
+on:
+  workflow_dispatch:
+    inputs:
+      resolution:
+        description: "Render vertical resolution (540 or 1080)"
+        required: false
+        default: "540"
+        type: choice
+        options:
+          - "540"
+          - "1080"
+
+permissions:
+  contents: write
+
+env:
+  BLENDER_VERSION: "5.2.5"
+  BLENDER_ARCHIVE: "blender-5.2.5-linux-x64.tar.xz"
+  BLENDER_URL: "https://download.blender.org/release/Blender5.2/blender-5.2.5-linux-x64.tar.xz"
+
+jobs:
+  render-test-3s:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install system dependencies and Pillow
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb \
+            libgl1 \
+            libegl1 \
+            libglu1-mesa \
+            libxi6 \
+            libxkbcommon0 \
+            libsm6 \
+            libxrender1 \
+            ffmpeg \
+            python3-pip
+          python3 -m pip install --upgrade --break-system-packages pillow
+
+      - name: Cache portable Blender 5.2 LTS
+        id: cache-blender
+        uses: actions/cache@v4
+        with:
+          path: blender
+          key: blender-${{ env.BLENDER_VERSION }}-linux-x64
+
+      - name: Download and extract Blender 5.2 LTS
+        if: steps.cache-blender.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p blender
+          curl -fSL -o "${BLENDER_ARCHIVE}" "${BLENDER_URL}"
+          tar -xf "${BLENDER_ARCHIVE}" --strip-components=1 -C blender
+          rm -f "${BLENDER_ARCHIVE}"
+
+      - name: Verify Blender version
+        run: ./blender/blender --version
+
+      - name: Generate face decals
+        run: python3 toon_engine/generate_faces.py
+
+      - name: Render 36 frames with EEVEE (software GL)
+        run: |
+          LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+            xvfb-run -a ./blender/blender -b --factory-startup --python-exit-code 1 \
+            -P toon_engine/render_test_3s.py -- \
+            --out_dir toon_engine/out_3s \
+            --res "${{ inputs.resolution || '540' }}"
+
+      - name: Stitch test_3s.mp4 and preview_sheet.png
+        run: |
+          ffmpeg -y \
+            -framerate 12 \
+            -i toon_engine/out_3s/frame_%04d.png \
+            -c:v libx264 \
+            -r 24 \
+            -pix_fmt yuv420p \
+            -movflags +faststart \
+            toon_engine/out_3s/test_3s.mp4
+
+          python3 - <<'PY'
+          from PIL import Image
+
+          frames = [
+              Image.open(f"toon_engine/out_3s/frame_{idx:04d}.png").convert("RGBA")
+              for idx in (1, 18, 32)
+          ]
+          w, h = frames[0].size
+          sheet = Image.new("RGBA", (w * 3, h), (239, 230, 222, 255))
+          for i, im in enumerate(frames):
+              sheet.paste(im, (i * w, 0), im)
+          sheet.convert("RGB").save("toon_engine/out_3s/preview_sheet.png", "PNG")
+          print(f"Saved preview_sheet.png ({w * 3}x{h})")
+          PY
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: toon-test-3s-${{ inputs.resolution || '540' }}p
+          path: |
+            toon_engine/out_3s/test_3s.mp4
+            toon_engine/out_3s/preview_sheet.png
+          if-no-files-found: error
+
+      - name: Publish outputs to GitHub Release (toon-test-3s)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="toon-test-3s"
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" \
+              toon_engine/out_3s/test_3s.mp4 \
+              toon_engine/out_3s/preview_sheet.png \
+              --clobber
+          else
+            gh release create "${TAG}" \
+              toon_engine/out_3s/test_3s.mp4 \
+              toon_engine/out_3s/preview_sheet.png \
+              --title "Toon 3D 3s Test" \
+              --notes "Latest 3-second Blender 5.2 LTS EEVEE toon test render (${{ inputs.resolution || '540' }}p)."
+          fi
