@@ -48,21 +48,21 @@ def _cyl(name, radius, depth, loc, mat, out_mat, col, segs=20, rot_deg=(0.0, 0.0
     return obj
 
 
-def _add_cracks(name, center, radius, col, ink_mat):
-    """Stylized crisp comic floor cracks lying just above Z=0.0."""
+def _add_cracks(name, center, radius, col, ink_mat, z_height=0.025):
+    """Stylized crisp comic floor cracks lying cleanly above rug/floor surfaces."""
     mesh = bpy.data.meshes.new(name)
     bm = bmesh.new()
     rays = 10
     for i in range(rays):
         ang = (2.0 * math.pi * i) / rays + (i % 3) * 0.14
         r_len = radius * (0.68 + 0.32 * ((i * 7) % 5) / 4.0)
-        w = 0.022
+        w = 0.028
         nx, ny = -math.sin(ang) * w, math.cos(ang) * w
         dx, dy = math.cos(ang) * r_len, math.sin(ang) * r_len
-        v0 = bm.verts.new((center[0] + nx, center[1] + ny, 0.008))
-        v1 = bm.verts.new((center[0] - nx, center[1] - ny, 0.008))
-        v2 = bm.verts.new((center[0] + dx - nx * 0.2, center[1] + dy - ny * 0.2, 0.008))
-        v3 = bm.verts.new((center[0] + dx + nx * 0.2, center[1] + dy + ny * 0.2, 0.008))
+        v0 = bm.verts.new((center[0] + nx, center[1] + ny, z_height))
+        v1 = bm.verts.new((center[0] - nx, center[1] - ny, z_height))
+        v2 = bm.verts.new((center[0] + dx - nx * 0.2, center[1] + dy - ny * 0.2, z_height))
+        v3 = bm.verts.new((center[0] + dx + nx * 0.2, center[1] + dy + ny * 0.2, z_height))
         bm.faces.new((v0, v1, v2, v3))
     bm.to_mesh(mesh)
     bm.free()
@@ -185,8 +185,8 @@ def build_set(set_name, scene, cracked=False, night=False, fridge_lifted=False):
 
         m_terra = make_toon_material("Mat_Terracotta", "#C9754D", "#8E4B2E", 0.12)
         m_leaf = make_toon_material("Mat_OliveLeaf", "#679B68", "#436E45", 0.12)
-        _cyl("OlivePot", 0.22, 0.36, (-0.15, 1.75, 1.14), m_terra, m_out, col, segs=18)
-        _cyl("OliveTree", 0.28, 0.45, (-0.15, 1.75, 1.56), m_leaf, m_out, col, segs=12)
+        _cyl("OlivePot", 0.22, 0.36, (-0.95, 1.75, 1.14), m_terra, m_out, col, segs=18)
+        _cyl("OliveTree", 0.28, 0.45, (-0.95, 1.75, 1.56), m_leaf, m_out, col, segs=12)
 
         if cracked:
             _add_cracks("KitchenCracks", (0.2, 0.1), 0.78, col, m_ink)

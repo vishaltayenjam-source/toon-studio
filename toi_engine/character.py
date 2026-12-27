@@ -136,11 +136,11 @@ def _make_curved_face_patch(name, rx, ry, rz, col):
     grid = []
     for iv in range(nv + 1):
         v = iv / nv
-        phi = math.radians(-34.0 + 62.0 * v)
+        phi = math.radians(-46.0 + 82.0 * v)
         row = []
         for iu in range(nu + 1):
             u = iu / nu
-            theta = math.radians(-40.0 + 80.0 * u)
+            theta = math.radians(-56.0 + 112.0 * u)
             x = rx * math.sin(theta) * math.cos(phi)
             y = -ry * math.cos(theta) * math.cos(phi)
             z = rz * math.sin(phi)
@@ -315,10 +315,10 @@ def build_character(
         apply_style(lock, m_hair, m_out, 0.0058, smooth=False)
         _attach(lock, head, loc=lloc, rot=Euler(lrot, "XYZ"))
 
-    # Curved 2D face decal hugging front (-Y) surface of plump sphere (r_front=0.167 -> decal at 0.173!)
-    face_patch = _make_curved_face_patch(f"{char_id}_FaceDecal", 0.188, 0.173, 0.178, col)
+    # Curved 2D face decal hugging front (-Y) surface of plump sphere (r_front=0.167 -> decal at 0.175!)
+    face_patch = _make_curved_face_patch(f"{char_id}_FaceDecal", 0.194, 0.175, 0.184, col)
     apply_style(face_patch, m_face, None, thickness=0.0, smooth=True)
-    _attach(face_patch, head, loc=(0.0, 0.0, 0.158))
+    _attach(face_patch, head, loc=(0.0, 0.0, 0.155))
 
     # --- ARMS (Anchored cleanly at shoulders, extending straight down -Z) ---
     for side, sx in (("L", 1.0), ("R", -1.0)):
