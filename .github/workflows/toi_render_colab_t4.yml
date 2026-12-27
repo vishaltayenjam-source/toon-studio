@@ -1,0 +1,277 @@
+name: TOI Engine Gate 4 - Colab T4 Final 1080p Render
+
+on:
+  workflow_dispatch:
+    inputs:
+      resolution:
+        description: "Render resolution (540 or 1080)"
+        required: false
+        default: "1080"
+        type: choice
+        options:
+          - "1080"
+          - "540"
+      samples:
+        description: "EEVEE TAA samples per frame (2-4 recommended for flat toon)"
+        required: false
+        default: "4"
+        type: string
+      fps:
+        description: "Source render FPS (12 = crisp toon on-2s -> 24fps output)"
+        required: false
+        default: "12"
+        type: string
+      beats:
+        description: "Comma-separated beat IDs or 'all'"
+        required: false
+        default: "all"
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  # ------------------------------------------------------------------
+  # JOB 1 (CPU ONLY): Synthesize Kokoro ONNX voiceover + 30 SFX + timeline.json
+  # Spends ZERO Colab T4 GPU minutes on audio!
+  # ------------------------------------------------------------------
+  prepare-audio-cpu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install audio dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ffmpeg espeak-ng python3-pip
+          python3 -m pip install --upgrade --break-system-packages kokoro-onnx numpy scipy soundfile pillow
+
+      - name: Cache Kokoro v1.0 ONNX weights
+        id: cache-kokoro
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/kokoro
+          key: kokoro-v1.0-onnx-weights
+
+      - name: Download Kokoro v1.0 ONNX weights
+        if: steps.cache-kokoro.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/.cache/kokoro
+          curl -fSL --retry 3 -o ~/.cache/kokoro/kokoro-v1.0.onnx \
+            "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx"
+          curl -fSL --retry 3 -o ~/.cache/kokoro/voices-v1.0.bin \
+            "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin"
+          ls -lh ~/.cache/kokoro
+
+      - name: Generate master_audio.mp3 + timeline.json + QC report
+        run: |
+          python3 toi_engine/audio_gen.py
+          ls -lh episodes/ep01_8min/audio/master_audio.mp3 episodes/ep01_8min/timeline.json
+
+      - name: Upload audio & timeline artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ep01-audio
+          path: |
+            episodes/ep01_8min/audio/master_audio.mp3
+            episodes/ep01_8min/timeline.json
+          if-no-files-found: error
+
+  # ------------------------------------------------------------------
+  # JOB 2 (COLAB T4 GPU): Headless Blender 5.2 LTS EEVEE render of 31 3D beats
+  # Strict dual teardown: runtime.unassign() + colab stop in `if: always()`.
+  # ------------------------------------------------------------------
+  render-t4:
+    needs: prepare-audio-cpu
+    runs-on: ubuntu-latest
+    timeout-minutes: 95
+    env:
+      SESSION_NAME: ep01-t4
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download exact timeline.json from CPU audio job
+        uses: actions/download-artifact@v4
+        with:
+          name: ep01-audio
+          path: /tmp/ep01_audio
+
+      - name: Stage timeline.json and build minimal code bundle
+        run: |
+          cp /tmp/ep01_audio/timeline.json episodes/ep01_8min/timeline.json
+          tar --exclude='__pycache__' --exclude='*.pyc' -czf /tmp/toi_bundle.tar.gz \
+            toi_engine episodes/ep01_8min/script.json episodes/ep01_8min/timeline.json
+          ls -lh /tmp/toi_bundle.tar.gz
+
+      - name: Verify COLAB_ADC_JSON secret and configure ADC
+        env:
+          COLAB_ADC_JSON: ${{ secrets.COLAB_ADC_JSON }}
+        run: |
+          if [ -z "${COLAB_ADC_JSON}" ]; then
+            echo "ERROR: GitHub secret COLAB_ADC_JSON is empty or missing." >&2
+            exit 1
+          fi
+          umask 077
+          printf '%s' "${COLAB_ADC_JSON}" > /tmp/adc.json
+          chmod 600 /tmp/adc.json
+          echo "GOOGLE_APPLICATION_CREDENTIALS=/tmp/adc.json" >> "${GITHUB_ENV}"
+          echo "ADC credentials staged (contents redacted)."
+
+      - name: Install google-colab-cli
+        run: |
+          python3 -m pip install --upgrade --break-system-packages google-colab-cli
+          colab --version || colab --help | head -n 30
+          colab exec --help | head -n 40 || true
+
+      - name: Check existing Colab sessions and quota before allocating
+        run: |
+          colab --auth=adc sessions || true
+          colab --auth=adc usage || true
+
+      - name: Provision Colab T4 runtime (single attempt, no blind retries)
+        id: alloc
+        run: |
+          colab --auth=adc new -s "${SESSION_NAME}" --gpu T4
+          echo "allocated=true" >> "${GITHUB_OUTPUT}"
+          colab --auth=adc sessions || true
+
+      - name: Upload code bundle to Colab runtime
+        run: |
+          colab --auth=adc upload -s "${SESSION_NAME}" /tmp/toi_bundle.tar.gz /content/toi_bundle.tar.gz
+          colab --auth=adc ls -s "${SESSION_NAME}" /content || true
+
+      - name: Run Blender 5.2 T4 GPU benchmark + 3D shot renders
+        run: |
+          colab --auth=adc exec -s "${SESSION_NAME}" --timeout 5400 \
+            --env "RES=${{ inputs.resolution || '1080' }}" \
+            --env "SAMPLES=${{ inputs.samples || '4' }}" \
+            --env "FPS=${{ inputs.fps || '12' }}" \
+            --env "BEATS=${{ inputs.beats || 'all' }}" \
+            -f toi_engine/colab_t4_job.py
+
+      - name: Download rendered 3D clips archive
+        run: |
+          colab --auth=adc download -s "${SESSION_NAME}" /content/ep01_clips.tar.gz /tmp/ep01_clips.tar.gz
+          ls -lh /tmp/ep01_clips.tar.gz
+          tar -tzf /tmp/ep01_clips.tar.gz | sort
+          COUNT=$(tar -tzf /tmp/ep01_clips.tar.gz | wc -l)
+          echo "Downloaded ${COUNT} MP4 clips."
+
+      - name: Teardown Colab T4 runtime and scrub ADC credentials
+        if: always()
+        run: |
+          if [ -f /tmp/adc.json ]; then
+            echo "Running explicit runtime.unassign() inside ${SESSION_NAME}..."
+            printf 'from google.colab import runtime\ntry:\n    runtime.unassign()\n    print("runtime.unassign() called")\nexcept Exception as e:\n    print("runtime.unassign() note:", e)\n' \
+              | colab --auth=adc exec -s "${SESSION_NAME}" --timeout 45 || true
+            echo "Stopping Colab session ${SESSION_NAME}..."
+            colab --auth=adc stop -s "${SESSION_NAME}" || true
+            echo "Post-teardown active sessions:"
+            colab --auth=adc sessions || true
+            colab --auth=adc usage || true
+            shred -u /tmp/adc.json 2>/dev/null || rm -f /tmp/adc.json
+            echo "ADC credentials scrubbed."
+          fi
+
+      - name: Upload rendered 3D clips artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ep01-clips
+          path: /tmp/ep01_clips.tar.gz
+          if-no-files-found: error
+
+  # ------------------------------------------------------------------
+  # JOB 3 (CPU ONLY): Assemble 1080p MP4 with cutaways, HUD, captions & audio,
+  # generate 9-panel preview_sheet.png + 24s hook clip, and publish Release.
+  # ------------------------------------------------------------------
+  assemble-and-publish:
+    needs: [prepare-audio-cpu, render-t4]
+    if: ${{ (inputs.beats || 'all') == 'all' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install FFmpeg and Pillow
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ffmpeg python3-pip
+          python3 -m pip install --upgrade --break-system-packages pillow
+
+      - name: Download audio and rendered 3D clips artifacts
+        run: mkdir -p /tmp/ep01_audio /tmp/ep01_clips_tar /tmp/clips
+      - uses: actions/download-artifact@v4
+        with:
+          name: ep01-audio
+          path: /tmp/ep01_audio
+      - uses: actions/download-artifact@v4
+        with:
+          name: ep01-clips
+          path: /tmp/ep01_clips_tar
+
+      - name: Unpack clips and regenerate 2D cutaways
+        run: |
+          cp /tmp/ep01_audio/timeline.json episodes/ep01_8min/timeline.json
+          mkdir -p episodes/ep01_8min/audio
+          cp /tmp/ep01_audio/master_audio.mp3 episodes/ep01_8min/audio/master_audio.mp3
+          tar -xzf /tmp/ep01_clips_tar/ep01_clips.tar.gz -C /tmp/clips
+          ls -lh /tmp/clips | head -n 40
+          python3 toi_engine/cutaways.py
+
+      - name: Assemble final 1080p episode MP4 + 9-panel preview sheet
+        run: |
+          python3 -m toi_engine.assemble \
+            --episode episodes/ep01_8min \
+            --clips_dir /tmp/clips \
+            --audio episodes/ep01_8min/audio/master_audio.mp3 \
+            --out episodes/ep01_8min/out/ep01_final_1080p.mp4 \
+            --preview episodes/ep01_8min/out/preview_sheet.png
+
+      - name: QC check via ffprobe and build 24s hook preview clip
+        run: |
+          ffprobe -v error -show_entries format=duration,size,bit_rate \
+            -show_entries stream=codec_name,width,height,r_frame_rate,sample_rate,channels \
+            -of default=noprint_wrappers=1 episodes/ep01_8min/out/ep01_final_1080p.mp4
+          ffmpeg -y -i episodes/ep01_8min/out/ep01_final_1080p.mp4 -t 24 \
+            -vf scale=854:480 -c:v libx264 -preset fast -crf 26 \
+            -c:a aac -b:a 96k -movflags +faststart \
+            episodes/ep01_8min/out/ep01_hook_preview.mp4
+          ls -lh episodes/ep01_8min/out/
+
+      - name: Upload final deliverables artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ep01-final-1080p
+          path: |
+            episodes/ep01_8min/out/ep01_final_1080p.mp4
+            episodes/ep01_8min/out/preview_sheet.png
+            episodes/ep01_8min/out/ep01_hook_preview.mp4
+            episodes/ep01_8min/audio/master_audio.mp3
+            episodes/ep01_8min/thumbnail.jpg
+            episodes/ep01_8min/timeline.json
+          if-no-files-found: error
+
+      - name: Publish final deliverables to GitHub Release (ep01-final-1080p)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="ep01-final-1080p"
+          FILES=(
+            episodes/ep01_8min/out/ep01_final_1080p.mp4
+            episodes/ep01_8min/out/preview_sheet.png
+            episodes/ep01_8min/out/ep01_hook_preview.mp4
+            episodes/ep01_8min/audio/master_audio.mp3
+            episodes/ep01_8min/thumbnail.jpg
+            episodes/ep01_8min/timeline.json
+          )
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" "${FILES[@]}" --clobber
+          else
+            gh release create "${TAG}" "${FILES[@]}" \
+              --title "EP01 Final 1080p - Gravity Wristwatch (8m 18s)" \
+              --notes "Final 1080p 24fps (12fps-on-2s) TOI-style episode rendered on Colab T4 (Blender 5.2 LTS EEVEE) with 30 procedural SFX, 5 ducked music beds, Kokoro ONNX voiceover, 7 animated 2D cutaways, live HUD badges, and bold pop-captions."
+          fi

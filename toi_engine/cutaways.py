@@ -450,6 +450,51 @@ def generate_all_cutaways(out_dir):
     return paths
 
 
+def _hex_rgb(hex_str):
+    h = hex_str.lstrip("#")
+    if len(h) == 3:
+        h = "".join(c * 2 for c in h)
+    return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16))
+
+
+def make_hud_badge(text, color_hex="#3B82F6", size=(660, 92)):
+    """Bold TOI-style corner HUD pill with thick #241646 outline, solid drop shadow, and auto-sized text."""
+    W, H = size
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    r, g, b = _hex_rgb(color_hex)
+    fill = (r, g, b, 255)
+    # Bright colors take dark indigo ink text for crisp readability; darker pills take cream-white text
+    lum = 0.299 * r + 0.587 * g + 0.114 * b
+    text_fill = INK if lum > 165 else (255, 250, 232, 255)
+    pad_sh = 7
+    box = [4, 4, W - 4 - pad_sh, H - 4 - pad_sh]
+    rad = (box[3] - box[1]) // 2
+    # Solid offset drop shadow
+    d.rounded_rectangle([box[0] + pad_sh, box[1] + pad_sh, box[2] + pad_sh, box[3] + pad_sh], radius=rad, fill=INK)
+    # Pill body + bold ink border
+    d.rounded_rectangle(box, radius=rad, fill=fill, outline=INK, width=6)
+    # Left indicator dot
+    dot_r = 13
+    dot_cx = box[0] + 34
+    dot_cy = (box[1] + box[3]) // 2
+    dot_fill = (255, 255, 255, 255) if lum <= 165 else (255, 248, 224, 255)
+    d.ellipse([dot_cx - dot_r, dot_cy - dot_r, dot_cx + dot_r, dot_cy + dot_r], fill=dot_fill, outline=INK, width=4)
+    # Auto-size bold text to fit inside pill with comfortable margins
+    max_tw = (box[2] - box[0]) - 88
+    fs = 32
+    font = load_font(fs, True)
+    while fs > 18:
+        font = load_font(fs, True)
+        tw = d.textlength(text, font=font)
+        if tw <= max_tw:
+            break
+        fs -= 2
+    tx = dot_cx + 28 + max_tw // 2
+    d.text((tx, dot_cy - 1), text, font=font, fill=text_fill, anchor="mm")
+    return img
+
+
 def make_contact_sheet(image_paths, labels, out_path, cols=3, thumb_size=(640, 360)):
     n = len(image_paths)
     rows = (n + cols - 1) // cols
