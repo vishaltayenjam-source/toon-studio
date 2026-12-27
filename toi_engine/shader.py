@@ -1,10 +1,11 @@
-"""Linear-space cel shader and outline helpers for TOI-style Blender 5.2 LTS EEVEE."""
+"""Linear-space bold cel shaders, textured painted environment shaders, and deep indigo ink outlines."""
 
 import bpy
 
+DEFAULT_INK_HEX = "#241646"  # Deep bold indigo-violet ink matching theatrical TOI frames
+
 
 def hex_to_linear_rgba(hex_str, alpha=1.0):
-    """Convert sRGB hex color (#RRGGBB) to Blender linear RGBA."""
     h = hex_str.lstrip("#")
     out = []
     for i in (0, 2, 4):
@@ -14,17 +15,13 @@ def hex_to_linear_rgba(hex_str, alpha=1.0):
     return (out[0], out[1], out[2], alpha)
 
 
-def shade_hex(hex_str, factor=0.72, cool_shift=(0.0, 0.0, 0.04)):
-    """Create a harmonious cel-shadow hex color from a base sRGB hex."""
+def shade_hex(hex_str, factor=0.72, cool_shift=(0.0, -0.02, 0.06)):
     h = hex_str.lstrip("#")
     rgb = [int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4)]
     sr = max(0.0, min(1.0, rgb[0] * factor + cool_shift[0]))
     sg = max(0.0, min(1.0, rgb[1] * factor + cool_shift[1]))
     sb = max(0.0, min(1.0, rgb[2] * factor + cool_shift[2]))
     return "#{:02X}{:02X}{:02X}".format(int(sr * 255), int(sg * 255), int(sb * 255))
-
-
-DEFAULT_INK_HEX = "#2B1B3D"
 
 
 def make_outline_material(name="Mat_Outline", ink_hex=DEFAULT_INK_HEX):
@@ -47,15 +44,16 @@ def make_toon_material(
     name,
     base_hex,
     shadow_hex=None,
-    rim_strength=0.14,
-    shadow_pos=0.38,
-    rim_pos=0.74,
-    rim_hex="#FFF1DC",
+    rim_strength=0.16,
+    shadow_pos=0.40,
+    rim_pos=0.75,
+    rim_hex="#FFF3E0",
 ):
+    """Crisp 2-tone cel shader with cool-violet shadow harmony and optional rim highlight."""
     if name in bpy.data.materials:
         return bpy.data.materials[name]
     if shadow_hex is None:
-        shadow_hex = shade_hex(base_hex, factor=0.72, cool_shift=(-0.01, -0.01, 0.04))
+        shadow_hex = shade_hex(base_hex, factor=0.72, cool_shift=(-0.01, -0.02, 0.06))
 
     mat = bpy.data.materials.new(name=name)
     mat.use_nodes = True
@@ -107,7 +105,78 @@ def make_toon_material(
     return mat
 
 
-def make_emissive_material(name, color_hex, strength=1.2):
+def make_painted_env_material(name, image_path, repeat_uv=(1.0, 1.0), emission_boost=0.08, roughness=0.92):
+    """Softly shaded painted storybook environment material (catches sunbeams/shadows, ZERO black outline!)."""
+    if name in bpy.data.materials:
+        return bpy.data.materials[name]
+    mat = bpy.data.materials.new(name=name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    tex_coord = nt.nodes.new("ShaderNodeTexCoord")
+    mapping = nt.nodes.new("ShaderNodeMapping")
+    mapping.inputs["Scale"].default_value = (repeat_uv[0], repeat_uv[1], 1.0)
+
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    img = bpy.data.images.load(str(image_path), check_existing=True)
+    tex.image = img
+
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    bsdf.inputs["Roughness"].default_value = roughness
+    if "Specular IOR Level" in bsdf.inputs:
+        bsdf.inputs["Specular IOR Level"].default_value = 0.04
+    if "Emission Strength" in bsdf.inputs:
+        bsdf.inputs["Emission Strength"].default_value = emission_boost
+
+    nt.links.new(tex_coord.outputs["UV"], mapping.inputs["Vector"])
+    nt.links.new(mapping.outputs["Vector"], tex.inputs["Vector"])
+    nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+    if "Emission Color" in bsdf.inputs:
+        nt.links.new(tex.outputs["Color"], bsdf.inputs["Emission Color"])
+    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+    return mat
+
+
+def make_emissive_image_material(name, image_path, strength=1.18):
+    if name in bpy.data.materials:
+        return bpy.data.materials[name]
+    mat = bpy.data.materials.new(name=name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    tex.image = bpy.data.images.load(str(image_path), check_existing=True)
+    tex.extension = "EXTEND"
+    emit = nt.nodes.new("ShaderNodeEmission")
+    emit.inputs["Strength"].default_value = strength
+    nt.links.new(tex.outputs["Color"], emit.inputs["Color"])
+    nt.links.new(emit.outputs["Emission"], out.inputs["Surface"])
+    return mat
+
+
+def make_soft_env_material(name, base_hex, roughness=0.92, emission_boost=0.05):
+    """Painted outline-free solid prop material that receives real warm shadows & sunlight."""
+    if name in bpy.data.materials:
+        return bpy.data.materials[name]
+    mat = bpy.data.materials.new(name=name)
+    mat.use_nodes = True
+    bsdf = mat.node_tree.nodes.get("Principled BSDF")
+    if bsdf is not None:
+        rgba = hex_to_linear_rgba(base_hex)
+        bsdf.inputs["Base Color"].default_value = rgba
+        bsdf.inputs["Roughness"].default_value = roughness
+        if "Specular IOR Level" in bsdf.inputs:
+            bsdf.inputs["Specular IOR Level"].default_value = 0.05
+        if "Emission Color" in bsdf.inputs:
+            bsdf.inputs["Emission Color"].default_value = rgba
+            bsdf.inputs["Emission Strength"].default_value = emission_boost
+    return mat
+
+
+def make_emissive_material(name, color_hex, strength=1.35):
     if name in bpy.data.materials:
         return bpy.data.materials[name]
     mat = bpy.data.materials.new(name=name)
@@ -122,22 +191,36 @@ def make_emissive_material(name, color_hex, strength=1.2):
     return mat
 
 
-def make_matte_floor_material(name, color_hex="#EFE6DE"):
+def make_sunbeam_material(name="Mat_Sunbeam", color_hex="#FFF1B8", alpha=0.16):
     if name in bpy.data.materials:
         return bpy.data.materials[name]
     mat = bpy.data.materials.new(name=name)
     mat.use_nodes = True
-    bsdf = mat.node_tree.nodes.get("Principled BSDF")
-    if bsdf is not None:
-        bsdf.inputs["Base Color"].default_value = hex_to_linear_rgba(color_hex)
-        bsdf.inputs["Roughness"].default_value = 1.0
-        if "Specular IOR Level" in bsdf.inputs:
-            bsdf.inputs["Specular IOR Level"].default_value = 0.0
+    if hasattr(mat, "blend_method"):
+        try:
+            mat.blend_method = "BLEND"
+        except Exception:
+            pass
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    emit = nt.nodes.new("ShaderNodeEmission")
+    emit.inputs["Color"].default_value = hex_to_linear_rgba(color_hex)
+    emit.inputs["Strength"].default_value = 1.4
+    transp = nt.nodes.new("ShaderNodeBsdfTransparent")
+    mix = nt.nodes.new("ShaderNodeMixShader")
+    mix.inputs["Fac"].default_value = alpha
+    nt.links.new(transp.outputs["BSDF"], mix.inputs[1])
+    nt.links.new(emit.outputs["Emission"], mix.inputs[2])
+    nt.links.new(mix.outputs["Shader"], out.inputs["Surface"])
     return mat
 
 
+def make_matte_floor_material(name, color_hex="#EFE6DE"):
+    return make_soft_env_material(name, color_hex, roughness=0.96, emission_boost=0.04)
+
+
 def make_face_material(name, face_png_path):
-    """Transparent RGBA emission decal material for crisp unshaded cartoon expressions."""
     if name in bpy.data.materials:
         mat = bpy.data.materials[name]
     else:
@@ -173,8 +256,8 @@ def make_face_material(name, face_png_path):
     return mat
 
 
-def apply_style(obj, mat, outline_mat=None, thickness=0.007, smooth=True):
-    """Assign base toon material + inverted-hull Solidify outline (zero Freestyle/LineArt)."""
+def apply_style(obj, mat, outline_mat=None, thickness=0.014, smooth=True):
+    """Assign material + bold inverted-hull Solidify outline (strictly for characters & hero props!)."""
     obj.data.materials.clear()
     obj.data.materials.append(mat)
     if outline_mat is not None and thickness > 0.0:
@@ -190,8 +273,8 @@ def apply_style(obj, mat, outline_mat=None, thickness=0.007, smooth=True):
             poly.use_smooth = True
 
 
-def configure_eevee_standard(scene, res_x=960, res_y=540, fps=12, samples=2):
-    """Configure Blender 5.2 LTS EEVEE with Standard color management and no CPU ray tracing."""
+def configure_eevee_standard(scene, res_x=960, res_y=540, fps=12, samples=4):
+    """Configure Blender 5.2 LTS EEVEE with Standard color management and crisp soft shadows."""
     available = {item.identifier for item in scene.render.bl_rna.properties["engine"].enum_items}
     if "BLENDER_EEVEE" in available:
         scene.render.engine = "BLENDER_EEVEE"
@@ -214,7 +297,6 @@ def configure_eevee_standard(scene, res_x=960, res_y=540, fps=12, samples=2):
     scene.render.image_settings.file_format = "PNG"
     scene.render.image_settings.color_mode = "RGBA"
 
-    # Prevent AgX/Filmic highlight blowout on toon flat colors
     scene.view_settings.view_transform = "Standard"
     scene.view_settings.look = "None"
     scene.view_settings.exposure = 0.0

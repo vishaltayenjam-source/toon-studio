@@ -40,8 +40,10 @@ jobs:
           tar -xf "${BLENDER_ARCHIVE}" --strip-components=1 -C blender
           rm -f "${BLENDER_ARCHIVE}"
 
-      - name: Generate 13 face decals and 7 cutaways
-        run: python3 toi_engine/cutaways.py
+      - name: Generate 13 bold faces, 7 cutaways, and 17 painted textures
+        run: |
+          python3 toi_engine/cutaways.py
+          python3 toi_engine/textures.py
 
       - name: Render 9 pulled-out 540p keyframes (CPU software GL)
         run: |
