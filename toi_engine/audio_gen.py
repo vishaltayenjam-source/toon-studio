@@ -401,10 +401,13 @@ def generate_episode_audio(script_path, out_dir):
         else:
             samples = samples.astype(np.float32)
 
-        # Clean micro-fade + gentle DC removal + per-beat peak normalization (-3 dBFS)
+        # Clean micro-fade + DC removal + act-weighted emotional peak target (not flat!)
         samples -= float(np.mean(samples))
         pk = float(np.max(np.abs(samples)) + 1e-9)
-        samples = (samples / pk) * 0.72 * _env_ad(len(samples), 0.008, 0.025)
+        act_gain = {1: 0.78, 2: 0.74, 3: 0.76, 4: 0.80, 5: 0.84, 6: 0.90, 7: 0.58, 8: 0.74}.get(beat["act"], 0.75)
+        if beat["id"] == "b30":
+            act_gain = 0.62  # hushed before glass shatter!
+        samples = (samples / pk) * act_gain * _env_ad(len(samples), 0.008, 0.025)
 
         start_s = cursor_s
         dur_s = len(samples) / SR
@@ -457,11 +460,11 @@ def generate_episode_audio(script_path, out_dir):
     win = int(0.18 * SR)
     kernel = np.ones(win, dtype=np.float32) / win
     vo_env = np.convolve(abs_vo, kernel, mode="same")
-    duck = np.where(vo_env > 0.02, 0.34, 0.85).astype(np.float32)
+    duck = np.where(vo_env > 0.02, 0.30, 0.88).astype(np.float32)
     duck = np.convolve(duck, np.ones(int(0.22 * SR), dtype=np.float32) / int(0.22 * SR), mode="same")
     music_track *= duck
 
-    # 5. Layer all 30 SFX cues accurately onto beat timings
+    # 5. Layer all 30 SFX cues accurately onto beat timings (punchy & crisp!)
     sfx_track = np.zeros(total_n, dtype=np.float32)
     for b in timeline_beats:
         s_list = b.get("sfx", [])
@@ -473,7 +476,6 @@ def generate_episode_audio(script_path, out_dir):
             wav = sfx_cache.get(sfx_name)
             if wav is None:
                 continue
-            # Space multiple SFX across the beat cleanly; silence_drop shatter lands at END of b30!
             if b["id"] == "b30" and sfx_name == "glass_shatter_tiny":
                 pos_s = max(0.0, b["audio_end_sec"] - 0.15)
             elif b["id"] == "b30" and sfx_name == "heartbeat_riser":
@@ -482,16 +484,16 @@ def generate_episode_audio(script_path, out_dir):
                 pos_s = b_start + min(k * 0.42, max(0.0, b_dur * 0.55))
             p = int(pos_s * SR)
             end = min(total_n, p + len(wav))
-            gain = 0.28 if "bed" not in sfx_name else 0.22
+            gain = 0.42 if "bed" not in sfx_name else 0.30
             if sfx_name in ("sub_bass_drop", "shockwave_boom", "glass_shatter_tiny", "clasp_lock_clank", "midnight_chime"):
-                gain = 0.38
+                gain = 0.56
             if p < total_n:
                 sfx_track[p:end] += wav[:end - p] * gain
 
-    # 6. Pre-master sum + write raw WAV -> FFmpeg mastering (EQ + compress + loudnorm -16 LUFS / -1.5 dBTP)
-    raw_mix = vo_track * 1.0 + music_track * 0.72 + sfx_track * 0.90
+    # 6. Pre-master sum + write raw WAV -> gentle EQ + dynamics-preserving loudnorm (-14.5 LUFS / -1.5 dBTP)
+    raw_mix = vo_track * 1.0 + music_track * 0.78 + sfx_track * 1.0
     raw_peak = float(np.max(np.abs(raw_mix)) + 1e-9)
-    if raw_peak > 0.95:
+    if raw_peak > 0.96:
         raw_mix = raw_mix / raw_peak * 0.92
     raw_wav = out_dir / "master_raw.wav"
     master_mp3 = out_dir / "master_audio.mp3"
@@ -499,10 +501,10 @@ def generate_episode_audio(script_path, out_dir):
 
     af_chain = (
         "highpass=f=75,"
-        "equalizer=f=220:width_type=o:width=1.2:g=1.5,"
-        "equalizer=f=3200:width_type=o:width=1.5:g=2.2,"
-        "acompressor=threshold=-18dB:ratio=2.8:attack=12:release=140:makeup=1.5,"
-        "loudnorm=I=-16:TP=-1.5:LRA=11"
+        "equalizer=f=220:width_type=o:width=1.2:g=1.4,"
+        "equalizer=f=3200:width_type=o:width=1.5:g=2.0,"
+        "acompressor=threshold=-16dB:ratio=1.7:attack=20:release=220:makeup=1.0,"
+        "loudnorm=I=-14.5:TP=-1.5:LRA=11"
     )
     subprocess.run(
         [

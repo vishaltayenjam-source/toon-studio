@@ -53,7 +53,16 @@ def _make_rounded_box(name, size_xyz, bevel_w, col, segs=3):
     bm = bmesh.new()
     bmesh.ops.create_cube(bm, size=1.0)
     bmesh.ops.scale(bm, verts=bm.verts, vec=size_xyz)
-    bmesh.ops.bevel(bm, geom=list(bm.edges), offset=bevel_w, segments=segs, affect="EDGES")
+    max_b = min(size_xyz) * 0.42
+    bmesh.ops.bevel(
+        bm,
+        geom=list(bm.edges),
+        offset=min(bevel_w, max_b),
+        segments=segs,
+        affect="EDGES",
+        clamp_overlap=True,
+    )
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm.to_mesh(mesh)
     bm.free()
     obj = bpy.data.objects.new(name, mesh)
@@ -201,9 +210,9 @@ def build_character(
     m_brass = make_toon_material(f"Mat_Brass_{char_id}", "#E5B44C", "#A87424", 0.24)
     m_watch_glow = make_emissive_material(f"Mat_WatchGlow_{char_id}", watch_color, strength=1.55)
 
-    # Shoulder width variation per character silhouette
-    shoulder_w = 0.235 if style == "marco" else (0.215 if style == "dad" else 0.205)
+    # Shoulder width variation per character silhouette (tucked cleanly into torso)
     torso_w = 0.42 if style == "marco" else (0.39 if style == "dad" else 0.365)
+    shoulder_w = torso_w * 0.50 + 0.005
 
     pivots = {}
     root = _new_empty(f"{char_id}_Root", None, location, col)
@@ -215,7 +224,7 @@ def build_character(
     hips = _new_empty(f"{char_id}_Hips", root, (0.0, 0.0, 0.78), col)
     pivots["hips"] = hips
 
-    pelvis = _make_rounded_box(f"{char_id}_Pelvis", (torso_w * 0.90, 0.215, 0.165), 0.055, col)
+    pelvis = _make_rounded_box(f"{char_id}_Pelvis", (torso_w * 0.90, 0.215, 0.165), 0.045, col)
     apply_style(pelvis, m_pants, m_out, 0.0075)
     _attach(pelvis, hips, loc=(0.0, 0.0, 0.035))
 
@@ -223,20 +232,20 @@ def build_character(
     pivots["torso"] = torso
 
     # Torso hoodie body + ribbed hem + FRONT (-Y!) kangaroo pocket + collar + FRONT (-Y!) drawstrings
-    t_box = _make_rounded_box(f"{char_id}_HoodieTorso", (torso_w, 0.235, 0.39), 0.068, col)
+    t_box = _make_rounded_box(f"{char_id}_HoodieTorso", (torso_w, 0.235, 0.39), 0.058, col)
     apply_style(t_box, m_hoodie, m_out, 0.008)
     _attach(t_box, torso, loc=(0.0, 0.0, 0.195))
 
-    hem = _make_rounded_box(f"{char_id}_HoodieHem", (torso_w + 0.018, 0.248, 0.056), 0.022, col)
+    hem = _make_rounded_box(f"{char_id}_HoodieHem", (torso_w + 0.016, 0.246, 0.056), 0.018, col)
     apply_style(hem, m_hoodie, m_out, 0.007)
     _attach(hem, torso, loc=(0.0, 0.0, 0.012))
 
-    pocket = _make_rounded_box(f"{char_id}_Pocket", (0.205, 0.042, 0.115), 0.016, col)
+    pocket = _make_rounded_box(f"{char_id}_Pocket", (0.205, 0.042, 0.115), 0.014, col)
     apply_style(pocket, m_hoodie, m_out, 0.0055)
     _attach(pocket, torso, loc=(0.0, -0.118, 0.105))
 
-    collar = _make_torus(f"{char_id}_Collar", 0.106, 0.036, col)
-    collar.scale = (1.14, 1.04, 0.86)
+    collar = _make_torus(f"{char_id}_Collar", 0.104, 0.034, col)
+    collar.scale = (1.16, 1.04, 0.85)
     apply_style(collar, m_hoodie, m_out, 0.007)
     _attach(collar, torso, loc=(0.0, 0.008, 0.382), rot=Euler((math.radians(8.0), 0.0, 0.0), "XYZ"))
 
@@ -245,61 +254,60 @@ def build_character(
         apply_style(ds, m_trim, m_out, 0.0038)
         _attach(ds, torso, loc=(sx * 0.044, -0.126, 0.345))
 
-    # --- NECK & HEAD ---
-    neck = _new_empty(f"{char_id}_Neck", torso, (0.0, 0.0, 0.38), col)
+    # --- COMPACT NECK & SOLID PLUMP CARTOON HEAD ---
+    neck = _new_empty(f"{char_id}_Neck", torso, (0.0, 0.0, 0.375), col)
     pivots["neck"] = neck
-    neck_mesh = _make_capsule_down(f"{char_id}_NeckMesh", 0.095, 0.056, 0.062, col, segs=18)
+    neck_mesh = _make_capsule_down(f"{char_id}_NeckMesh", 0.060, 0.056, 0.064, col, segs=18)
     apply_style(neck_mesh, m_skin, m_out, 0.006)
-    _attach(neck_mesh, neck, loc=(0.0, 0.0, 0.088))
+    _attach(neck_mesh, neck, loc=(0.0, 0.0, 0.058))
 
-    head = _new_empty(f"{char_id}_Head", neck, (0.0, 0.0, 0.08), col)
+    head = _new_empty(f"{char_id}_Head", neck, (0.0, 0.0, 0.048), col)
     pivots["head"] = head
 
-    # Rounded squircle head: front surface at y = -0.145
-    h_box = _make_rounded_box(f"{char_id}_HeadMesh", (0.315, 0.290, 0.315), 0.118, col)
-    apply_style(h_box, m_skin, m_out, 0.0082)
-    _attach(h_box, head, loc=(0.0, 0.0, 0.155))
+    # Solid plump slightly-wide cartoon head sphere: front surface sits at y = -0.168
+    h_box = _make_sphere(f"{char_id}_HeadMesh", 0.180, (1.03, 0.93, 0.98), col, segs=32, rings=22)
+    apply_style(h_box, m_skin, m_out, 0.0085)
+    _attach(h_box, head, loc=(0.0, 0.0, 0.165))
 
     for side, sx in (("L", 1.0), ("R", -1.0)):
-        ear = _make_sphere(f"{char_id}_Ear_{side}", 0.047, (0.62, 0.52, 0.94), col, 16, 12)
+        ear = _make_sphere(f"{char_id}_Ear_{side}", 0.046, (0.60, 0.50, 0.92), col, 16, 12)
         apply_style(ear, m_skin, m_out, 0.006)
-        _attach(ear, head, loc=(sx * 0.164, 0.015, 0.145))
+        _attach(ear, head, loc=(sx * 0.182, 0.015, 0.155))
 
-    # Hair cap shifted BACK (+Y) and UP (+Z) so front Face_Decal is 100% unobstructed!
-    hair_cap = _make_sphere(f"{char_id}_HairCap", 0.172, (1.03, 0.98, 0.92), col, 24, 16)
-    apply_style(hair_cap, m_hair, m_out, 0.0075)
-    _attach(hair_cap, head, loc=(0.0, 0.042, 0.220))
+    # Hair cap dome hugging BACK (+Y) and CROWN (+Z) — zero face occlusion!
+    hair_cap = _make_sphere(f"{char_id}_HairCap", 0.186, (1.05, 0.98, 0.90), col, 28, 18)
+    apply_style(hair_cap, m_hair, m_out, 0.008)
+    _attach(hair_cap, head, loc=(0.0, 0.036, 0.238))
 
     # Styled hair locks per character (bangs sit HIGH on forehead ABOVE eyebrows)
     if style == "dad":
         lock_specs = [
-            ("Back", 0.12, 0.12, 0.045, 0.025, (0.0, 0.155, 0.21), (math.radians(-18), 0.0, 0.0)),
-            ("SideL", 0.11, 0.036, 0.032, 0.01, (0.148, 0.025, 0.205), (math.radians(-5), 0.0, 0.0)),
-            ("SideR", 0.11, 0.036, 0.032, 0.01, (-0.148, 0.025, 0.205), (math.radians(-5), 0.0, 0.0)),
+            ("Back", 0.12, 0.12, 0.045, 0.025, (0.0, 0.162, 0.21), (math.radians(-18), 0.0, 0.0)),
+            ("SideL", 0.11, 0.036, 0.032, 0.01, (0.168, 0.025, 0.215), (math.radians(-5), 0.0, 0.0)),
+            ("SideR", 0.11, 0.036, 0.032, 0.01, (-0.168, 0.025, 0.215), (math.radians(-5), 0.0, 0.0)),
         ]
-        # Dad mustache!
-        m_stache = _make_rounded_box(f"{char_id}_Mustache", (0.115, 0.032, 0.028), 0.012, col)
+        m_stache = _make_rounded_box(f"{char_id}_Mustache", (0.115, 0.032, 0.028), 0.010, col)
         apply_style(m_stache, m_hair, m_out, 0.0045)
-        _attach(m_stache, head, loc=(0.0, -0.152, 0.095))
+        _attach(m_stache, head, loc=(0.0, -0.175, 0.098))
     elif style == "marco":
         lock_specs = [
-            ("BangC", 0.085, 0.052, 0.034, -0.020, (0.0, -0.115, 0.305), (math.radians(-42), math.radians(-18), math.radians(12))),
-            ("BangL", 0.082, 0.046, 0.030, -0.018, (0.075, -0.105, 0.300), (math.radians(-40), math.radians(-26), math.radians(-10))),
-            ("BangR", 0.082, 0.046, 0.030, -0.018, (-0.075, -0.105, 0.300), (math.radians(-38), math.radians(24), math.radians(12))),
-            ("SideL", 0.125, 0.034, 0.030, 0.010, (0.150, 0.010, 0.215), (math.radians(4), 0.0, 0.0)),
-            ("SideR", 0.125, 0.034, 0.030, 0.010, (-0.150, 0.010, 0.215), (math.radians(4), 0.0, 0.0)),
-            ("Top1",  0.115, 0.046, 0.032, -0.022, (0.0, 0.02, 0.365), (math.radians(-128), math.radians(-12), 0.0)),
+            ("BangC", 0.088, 0.056, 0.034, -0.018, (0.0, -0.118, 0.335), (math.radians(-38), math.radians(-16), math.radians(10))),
+            ("BangL", 0.084, 0.048, 0.030, -0.016, (0.085, -0.106, 0.326), (math.radians(-36), math.radians(-24), math.radians(-10))),
+            ("BangR", 0.084, 0.048, 0.030, -0.016, (-0.085, -0.106, 0.326), (math.radians(-35), math.radians(22), math.radians(10))),
+            ("SideL", 0.130, 0.035, 0.030, 0.010, (0.172, 0.012, 0.228), (math.radians(4), 0.0, 0.0)),
+            ("SideR", 0.130, 0.035, 0.030, 0.010, (-0.172, 0.012, 0.228), (math.radians(4), 0.0, 0.0)),
+            ("Top1",  0.125, 0.048, 0.034, -0.020, (0.0, 0.015, 0.388), (math.radians(-128), math.radians(-12), 0.0)),
         ]
     else:  # Leo
         lock_specs = [
-            ("BangC", 0.080, 0.048, 0.030, -0.020, (-0.015, -0.112, 0.312), (math.radians(-44), math.radians(16), math.radians(10))),
-            ("BangL", 0.076, 0.042, 0.028, -0.018, (0.072, -0.105, 0.302), (math.radians(-38), math.radians(-24), math.radians(-12))),
-            ("BangR", 0.076, 0.042, 0.028, -0.018, (-0.082, -0.102, 0.298), (math.radians(-36), math.radians(22), math.radians(14))),
-            ("SideL", 0.130, 0.033, 0.028, 0.010, (0.150, 0.008, 0.210), (math.radians(5), 0.0, 0.0)),
-            ("SideR", 0.130, 0.033, 0.028, 0.010, (-0.150, 0.008, 0.210), (math.radians(5), 0.0, 0.0)),
-            ("Top1",  0.115, 0.042, 0.028, 0.018, (-0.045, 0.015, 0.375), (math.radians(-136), math.radians(18), 0.0)),
-            ("Top2",  0.105, 0.038, 0.026, 0.016, (0.055, 0.032, 0.370), (math.radians(-132), math.radians(-20), 0.0)),
-            ("Back",  0.105, 0.046, 0.030, 0.020, (0.0, 0.155, 0.235), (math.radians(16), 0.0, 0.0)),
+            ("BangC", 0.084, 0.052, 0.032, -0.018, (-0.012, -0.122, 0.340), (math.radians(-36), math.radians(14), math.radians(8))),
+            ("BangL", 0.078, 0.045, 0.028, -0.016, (0.084, -0.108, 0.328), (math.radians(-34), math.radians(-22), math.radians(-10))),
+            ("BangR", 0.078, 0.045, 0.028, -0.016, (-0.088, -0.106, 0.324), (math.radians(-32), math.radians(20), math.radians(12))),
+            ("SideL", 0.136, 0.034, 0.028, 0.010, (0.172, 0.008, 0.222), (math.radians(5), 0.0, 0.0)),
+            ("SideR", 0.136, 0.034, 0.028, 0.010, (-0.172, 0.008, 0.222), (math.radians(5), 0.0, 0.0)),
+            ("Top1",  0.122, 0.044, 0.030, 0.018, (-0.048, 0.010, 0.398), (math.radians(-136), math.radians(18), 0.0)),
+            ("Top2",  0.112, 0.040, 0.028, 0.016, (0.060, 0.028, 0.392), (math.radians(-132), math.radians(-20), 0.0)),
+            ("Back",  0.112, 0.050, 0.032, 0.022, (0.0, 0.168, 0.245), (math.radians(16), 0.0, 0.0)),
         ]
 
     for lname, llen, lw, lth, lbend, lloc, lrot in lock_specs:
@@ -307,10 +315,10 @@ def build_character(
         apply_style(lock, m_hair, m_out, 0.0058, smooth=False)
         _attach(lock, head, loc=lloc, rot=Euler(lrot, "XYZ"))
 
-    # Curved 2D face decal hugging front (-Y) face slightly outside head box (zero occlusion!)
-    face_patch = _make_curved_face_patch(f"{char_id}_FaceDecal", 0.155, 0.158, 0.152, col)
+    # Curved 2D face decal hugging front (-Y) surface of plump sphere (r_front=0.167 -> decal at 0.173!)
+    face_patch = _make_curved_face_patch(f"{char_id}_FaceDecal", 0.188, 0.173, 0.178, col)
     apply_style(face_patch, m_face, None, thickness=0.0, smooth=True)
-    _attach(face_patch, head, loc=(0.0, 0.0, 0.140))
+    _attach(face_patch, head, loc=(0.0, 0.0, 0.158))
 
     # --- ARMS (Anchored cleanly at shoulders, extending straight down -Z) ---
     for side, sx in (("L", 1.0), ("R", -1.0)):

@@ -21,7 +21,9 @@ def _box(name, size_xyz, loc, mat, out_mat, col, bevel=0.02, rot_deg=(0.0, 0.0, 
     bmesh.ops.create_cube(bm, size=1.0)
     bmesh.ops.scale(bm, verts=bm.verts, vec=size_xyz)
     if bevel > 0.0:
-        bmesh.ops.bevel(bm, geom=list(bm.edges), offset=bevel, segments=2, affect="EDGES")
+        max_b = min(size_xyz) * 0.40
+        bmesh.ops.bevel(bm, geom=list(bm.edges), offset=min(bevel, max_b), segments=2, affect="EDGES", clamp_overlap=True)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm.to_mesh(mesh)
     bm.free()
     obj = bpy.data.objects.new(name, mesh)
@@ -93,7 +95,7 @@ def setup_world_lighting(scene, bg_hex="#F2E8DE", bg_strength=0.62, sun_energy=2
     return sun_obj
 
 
-def build_set(set_name, scene, cracked=False, night=False):
+def build_set(set_name, scene, cracked=False, night=False, fridge_lifted=False):
     """Build one of the 4 modular sets: bedroom, kitchen, school_gym, city_bridge."""
     col = bpy.data.collections.new(f"Set_{set_name}")
     scene.collection.children.link(col)
@@ -102,7 +104,14 @@ def build_set(set_name, scene, cracked=False, night=False):
 
     if set_name == "bedroom":
         if night:
-            setup_world_lighting(scene, bg_hex="#2D3556", bg_strength=0.55, sun_energy=1.3, sun_rot=(50.0, -10.0, -35.0), sun_hex="#9DB4FF")
+            setup_world_lighting(scene, bg_hex="#2D3556", bg_strength=0.60, sun_energy=1.55, sun_rot=(46.0, -12.0, -28.0), sun_hex="#B4C6FF")
+            # Warm bedside lamp fill so midnight faces glow tenderly
+            lamp_data = bpy.data.lights.new("NightLamp", type="POINT")
+            lamp_data.energy = 85.0
+            lamp_data.color = hex_to_linear_rgba("#FFD599")[:3]
+            lamp_obj = bpy.data.objects.new("NightLamp", lamp_data)
+            lamp_obj.location = (-0.55, 0.35, 1.35)
+            scene.collection.objects.link(lamp_obj)
         else:
             setup_world_lighting(scene, bg_hex="#F7EBD8", bg_strength=0.68, sun_energy=2.2, sun_rot=(42.0, 12.0, -32.0), sun_hex="#FFF1D6")
 
@@ -113,11 +122,9 @@ def build_set(set_name, scene, cracked=False, night=False):
         _box("SideWallL", (0.25, 9.0, 5.2), (-4.0, 0.0, 2.6), wall_mat, m_out, col, bevel=0.0)
         _box("SideWallR", (0.25, 9.0, 5.2), (4.0, 0.0, 2.6), wall_mat, m_out, col, bevel=0.0)
 
-        # Baseboard trim
         m_trim = make_toon_material("Mat_Baseboard", "#D9A973" if not night else "#5B607D", rim_strength=0.05)
         _box("Baseboard", (11.8, 0.08, 0.20), (0.0, 2.19, 0.10), m_trim, m_out, col, bevel=0.01)
 
-        # Glowing window (sunrise golden or midnight blue)
         win_frame = make_toon_material("Mat_WinFrame", "#8E6342", "#65442A", 0.08)
         win_glow = make_emissive_material("Mat_WinGlow", "#263661" if night else "#FFE28A", strength=1.1 if night else 1.45)
         _box("WindowFrame", (1.85, 0.14, 1.55), (0.95, 2.20, 1.78), win_frame, m_out, col, bevel=0.03)
@@ -125,7 +132,6 @@ def build_set(set_name, scene, cracked=False, night=False):
         _box("WinMullionV", (0.06, 0.12, 1.32), (0.95, 2.14, 1.78), win_frame, m_out, col, bevel=0.01, thickness=0.004)
         _box("WinMullionH", (1.60, 0.12, 0.06), (0.95, 2.14, 1.78), win_frame, m_out, col, bevel=0.01, thickness=0.004)
 
-        # Cozy bed on left
         m_bed = make_toon_material("Mat_BedFrame", "#8F6240", rim_strength=0.08)
         m_blanket = make_toon_material("Mat_Blanket", "#64BCB5", "#438E8D", 0.12)
         m_pillow = make_toon_material("Mat_Pillow", "#F7F3EE", "#D5CCC2", 0.08)
@@ -134,14 +140,12 @@ def build_set(set_name, scene, cracked=False, night=False):
         _box("Mattress", (1.55, 1.98, 0.24), (-1.85, 1.15, 0.48), m_blanket, m_out, col, bevel=0.07)
         _box("Pillow", (0.85, 0.42, 0.16), (-1.85, 1.82, 0.66), m_pillow, m_out, col, bevel=0.06)
 
-        # Nightstand + digital alarm clock
         _box("Nightstand", (0.58, 0.48, 0.55), (-0.72, 1.85, 0.275), m_bed, m_out, col, bevel=0.03)
         m_clock = make_toon_material("Mat_ClockBody", "#34394A", rim_strength=0.14)
         m_digits = make_emissive_material("Mat_ClockGlow", "#FF6B5A" if not night else "#7DD3FC", strength=1.4)
         _box("AlarmClock", (0.28, 0.16, 0.16), (-0.72, 1.85, 0.63), m_clock, m_out, col, bevel=0.025)
         _box("ClockFace", (0.22, 0.03, 0.10), (-0.72, 1.76, 0.63), m_digits, None, col, bevel=0.0, thickness=0.0)
 
-        # Subtle rug
         m_rug = make_toon_material("Mat_Rug", "#E6B8A2" if not night else "#576285", rim_strength=0.02)
         _box("Rug", (2.4, 1.65, 0.02), (0.0, 0.05, 0.01), m_rug, m_out, col, bevel=0.01, thickness=0.004)
 
@@ -152,7 +156,6 @@ def build_set(set_name, scene, cracked=False, night=False):
         setup_world_lighting(scene, bg_hex="#F7EDE0", bg_strength=0.68, sun_energy=2.1, sun_rot=(40.0, 16.0, -30.0))
         floor_mat = make_matte_floor_material("Mat_KitchenFloor", "#EDE2D4")
         _box("Floor", (12.0, 10.0, 0.2), (0.0, 1.0, -0.1), floor_mat, None, col, bevel=0.0, thickness=0.0)
-        # Subtle tile checkerboard squares
         m_tile = make_toon_material("Mat_TileAlt", "#DFCFBD", "#CBB7A1", 0.02)
         for ix in range(-4, 5):
             for iy in range(-2, 3):
@@ -162,19 +165,24 @@ def build_set(set_name, scene, cracked=False, night=False):
         m_wall = make_toon_material("Mat_KitWall", "#F8EFE2", "#E2D1BC", 0.03)
         _box("BackWall", (12.0, 0.25, 5.2), (0.0, 2.35, 2.6), m_wall, m_out, col, bevel=0.0)
 
-        # Kitchen counter + terracotta 40kg olive pot
         m_cab = make_toon_material("Mat_Cabinet", "#88BDB7", "#5D8E8C", 0.10)
         m_top = make_toon_material("Mat_CounterTop", "#F2ECE4", "#D2C8BC", 0.08)
         _box("Counter", (3.6, 0.72, 0.88), (-0.8, 1.85, 0.44), m_cab, m_out, col, bevel=0.025)
         _box("CounterTop", (3.72, 0.78, 0.08), (-0.8, 1.85, 0.92), m_top, m_out, col, bevel=0.02)
 
-        # Chunky retro cream fridge on the right (Dad lifts this!)
         m_fridge = make_toon_material("Mat_Fridge", "#F5E7CE", "#D7C3A1", 0.16)
         m_handle = make_toon_material("Mat_Metal", "#B8C0CC", "#7C8696", 0.24)
-        _box("FridgeBody", (0.95, 0.82, 1.92), (1.72, 1.78, 0.96), m_fridge, m_out, col, bevel=0.06)
-        _box("FridgeHandle", (0.05, 0.08, 0.42), (1.36, 1.34, 1.24), m_handle, m_out, col, bevel=0.015)
+        fr_pivot = bpy.data.objects.new("Fridge_Pivot", None)
+        fr_pivot.location = (1.78, 1.68, 0.30 if fridge_lifted else 0.0)
+        fr_pivot.rotation_euler = Euler((0.0, math.radians(10.0 if fridge_lifted else 0.0), 0.0), "XYZ")
+        col.objects.link(fr_pivot)
+        fb = _box("FridgeBody", (0.96, 0.82, 1.92), (0.0, 0.0, 0.96), m_fridge, m_out, col, bevel=0.06)
+        fb.parent = fr_pivot
+        fd = _box("FridgeDivider", (0.98, 0.06, 0.04), (0.0, -0.40, 1.32), m_handle, m_out, col, bevel=0.01, thickness=0.004)
+        fd.parent = fr_pivot
+        fh = _box("FridgeHandle", (0.05, 0.08, 0.42), (-0.36, -0.44, 1.02), m_handle, m_out, col, bevel=0.015)
+        fh.parent = fr_pivot
 
-        # 40 kg terracotta olive pot Easter egg prop
         m_terra = make_toon_material("Mat_Terracotta", "#C9754D", "#8E4B2E", 0.12)
         m_leaf = make_toon_material("Mat_OliveLeaf", "#679B68", "#436E45", 0.12)
         _cyl("OlivePot", 0.22, 0.36, (-0.15, 1.75, 1.14), m_terra, m_out, col, segs=18)
@@ -194,18 +202,15 @@ def build_set(set_name, scene, cracked=False, night=False):
         m_wall = make_toon_material("Mat_GymWall", "#EFE6DC", "#D4C8BC", 0.04)
         _box("BackWall", (18.0, 0.3, 6.2), (0.0, 3.8, 3.1), m_wall, m_out, col, bevel=0.0)
 
-        # Row of slate-blue lockers
         m_locker = make_toon_material("Mat_Locker", "#5E7C9E", "#3E5673", 0.12)
         for i in range(6):
             lx = -2.4 + i * 0.58
             _box(f"Locker_{i}", (0.54, 0.48, 1.98), (lx, 3.35, 0.99), m_locker, m_out, col, bevel=0.02, thickness=0.006)
 
-        # Bleacher steps on right
         m_bleach = make_toon_material("Mat_Bleacher", "#A6896B", "#7A6047", 0.08)
         for step in range(3):
             _box(f"Bleacher_{step}", (2.8, 0.55, 0.35 + step * 0.32), (2.7, 2.5 + step * 0.52, (0.35 + step * 0.32) * 0.5), m_bleach, m_out, col, bevel=0.02)
 
-        # Heavy 250 kg steel anchor sled prop
         m_sled = make_toon_material("Mat_Sled", "#454D5E", "#2A303D", 0.22)
         m_warn = make_toon_material("Mat_SledWarn", "#FBBF24", "#C28E12", 0.18)
         _box("IronSledBase", (0.85, 0.72, 0.24), (1.35, 0.0, 0.12), m_sled, m_out, col, bevel=0.03)
@@ -224,7 +229,6 @@ def build_set(set_name, scene, cracked=False, night=False):
         _box("GuardRailL", (4.5, 0.12, 0.22), (-2.6, 2.8, 0.82), m_rail, m_out, col, bevel=0.015)
         _box("GuardRailR", (2.6, 0.12, 0.22), (3.8, 2.8, 0.82), m_rail, m_out, col, bevel=0.015)
 
-        # Distant pastel city skyline blocks
         m_city1 = make_toon_material("Mat_City1", "#94A3B8", "#748399", 0.0)
         m_city2 = make_toon_material("Mat_City2", "#A8B7C9", "#8999AD", 0.0)
         for idx, (cx, cy, cw, ch) in enumerate([
@@ -233,29 +237,37 @@ def build_set(set_name, scene, cracked=False, night=False):
         ]):
             _box(f"CityBldg_{idx}", (cw, 2.0, ch), (cx, cy, ch * 0.5 - 3.5), m_city1 if idx % 2 == 0 else m_city2, None, col, bevel=0.0, thickness=0.0)
 
-        # Dramatic yellow school bus half-tilted over broken bridge edge!
+        # Side-profile yellow school bus angled dramatically across bridge edge!
         m_bus = make_toon_material("Mat_BusYellow", "#FACC15", "#CA9A0A", 0.18)
         m_bus_win = make_toon_material("Mat_BusGlass", "#334155", "#1E293B", 0.22)
         m_tire = make_toon_material("Mat_Tire", "#1F2937", "#111827", 0.08)
+        m_stripe = make_toon_material("Mat_BusStripe", "#1E293B", "#0F172A", 0.08)
+        m_head = make_emissive_material("Mat_Headlight", "#FEF9C3", strength=1.5)
         bus_empty = bpy.data.objects.new("SchoolBus_Pivot", None)
-        bus_empty.location = (1.65, 2.85, 0.72)
-        bus_empty.rotation_euler = Euler((math.radians(-18.0), math.radians(6.0), math.radians(-16.0)), "XYZ")
+        bus_empty.location = (2.15, 2.15, 0.72)
+        bus_empty.rotation_euler = Euler((math.radians(6.0), math.radians(-18.0), math.radians(-78.0)), "XYZ")
         col.objects.link(bus_empty)
 
-        bus_body = _box("BusBody", (1.85, 4.4, 1.75), (0.0, 0.0, 0.55), m_bus, m_out, col, bevel=0.14, thickness=0.012)
+        bus_body = _box("BusBody", (1.82, 4.35, 1.72), (0.0, 0.0, 0.55), m_bus, m_out, col, bevel=0.14, thickness=0.012)
         bus_body.parent = bus_empty
-        bus_win = _box("BusWindows", (1.90, 3.5, 0.62), (0.0, -0.05, 0.85), m_bus_win, m_out, col, bevel=0.04, thickness=0.008)
-        bus_win.parent = bus_empty
+        bus_stripe = _box("BusStripe", (1.88, 4.25, 0.16), (0.0, 0.0, 0.35), m_stripe, m_out, col, bevel=0.02, thickness=0.006)
+        bus_stripe.parent = bus_empty
+        for wy in (-1.2, -0.4, 0.4, 1.2):
+            bw = _box(f"BusWin_{wy}", (1.88, 0.62, 0.56), (0.0, wy, 0.88), m_bus_win, m_out, col, bevel=0.03, thickness=0.006)
+            bw.parent = bus_empty
+        for hx in (-0.58, 0.58):
+            hl = _cyl(f"Headlight_{hx}", 0.13, 0.08, (hx, -2.18, 0.25), m_head, m_out, col, segs=12, rot_deg=(90.0, 0.0, 0.0), thickness=0.005)
+            hl.parent = bus_empty
         for wx in (-0.88, 0.88):
             for wy in (-1.35, 1.25):
-                wh = _cyl(f"BusWheel_{wx}_{wy}", 0.36, 0.24, (wx, wy, -0.25), m_tire, m_out, col, segs=18, rot_deg=(0.0, 90.0, 0.0), thickness=0.008)
+                wh = _cyl(f"BusWheel_{wx}_{wy}", 0.38, 0.24, (wx, wy, -0.26), m_tire, m_out, col, segs=18, rot_deg=(0.0, 90.0, 0.0), thickness=0.008)
                 wh.parent = bus_empty
 
-        # Taut steel tow-cable from bus front to Leo's anchor spot
+        # Taut steel tow-cable from bus front to Leo's hands
         m_cable = make_toon_material("Mat_Cable", "#334155", "#1E293B", 0.14)
-        _cyl("TowCable", 0.025, 2.75, (0.62, 0.92, 0.86), m_cable, m_out, col, segs=10, rot_deg=(82.0, 0.0, -28.0), thickness=0.004)
+        _cyl("TowCable", 0.028, 2.35, (0.65, 0.72, 0.88), m_cable, m_out, col, segs=10, rot_deg=(88.0, 0.0, -56.0), thickness=0.004)
 
         if cracked:
-            _add_cracks("BridgeCrater", (-0.15, -0.15), 1.38, col, m_ink)
+            _add_cracks("BridgeCrater", (-0.25, -0.15), 1.45, col, m_ink)
 
     return col
