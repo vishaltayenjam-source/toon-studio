@@ -249,9 +249,13 @@ jobs:
 
       - name: Unpack clips and regenerate 2D cutaways
         run: |
-          cp /tmp/ep01_audio/timeline.json episodes/ep01_8min/timeline.json
+          TL_PATH=$(find /tmp/ep01_audio -name "timeline.json" | head -n 1)
+          AUDIO_PATH=$(find /tmp/ep01_audio -name "master_audio.mp3" | head -n 1)
+          echo "Found timeline=${TL_PATH}, audio=${AUDIO_PATH}"
+          test -n "${TL_PATH}" && test -n "${AUDIO_PATH}"
+          cp "${TL_PATH}" episodes/ep01_8min/timeline.json
           mkdir -p episodes/ep01_8min/audio
-          cp /tmp/ep01_audio/master_audio.mp3 episodes/ep01_8min/audio/master_audio.mp3
+          cp "${AUDIO_PATH}" episodes/ep01_8min/audio/master_audio.mp3
           tar -xzf /tmp/ep01_clips_tar/ep01_clips.tar.gz -C /tmp/clips
           ls -lh /tmp/clips | head -n 40
           python3 toi_engine/cutaways.py

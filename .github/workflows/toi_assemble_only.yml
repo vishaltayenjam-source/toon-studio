@@ -1,0 +1,118 @@
+name: TOI Engine Gate 4 - Assemble & Publish (CPU Only)
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: "Workflow run ID holding ep01-audio and ep01-clips artifacts"
+        required: true
+        default: "52194040380"
+        type: string
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  assemble-and-publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install FFmpeg and Pillow
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ffmpeg python3-pip
+          python3 -m pip install --upgrade --break-system-packages pillow
+
+      - name: Prepare temp dirs
+        run: mkdir -p /tmp/ep01_audio /tmp/ep01_clips_tar /tmp/clips
+
+      - name: Download ep01-audio artifact from source run
+        uses: actions/download-artifact@v4
+        with:
+          name: ep01-audio
+          path: /tmp/ep01_audio
+          run-id: ${{ inputs.source_run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Download ep01-clips artifact from source run
+        uses: actions/download-artifact@v4
+        with:
+          name: ep01-clips
+          path: /tmp/ep01_clips_tar
+          run-id: ${{ inputs.source_run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Unpack clips, locate audio/timeline, and regenerate 2D cutaways
+        run: |
+          echo "=== /tmp/ep01_audio tree ==="
+          find /tmp/ep01_audio -type f -exec ls -lh {} +
+          echo "=== /tmp/ep01_clips_tar tree ==="
+          find /tmp/ep01_clips_tar -type f -exec ls -lh {} +
+          TL_PATH=$(find /tmp/ep01_audio -name "timeline.json" | head -n 1)
+          AUDIO_PATH=$(find /tmp/ep01_audio -name "master_audio.mp3" | head -n 1)
+          CLIPS_TAR=$(find /tmp/ep01_clips_tar -name "ep01_clips.tar.gz" | head -n 1)
+          test -n "${TL_PATH}" && test -n "${AUDIO_PATH}" && test -n "${CLIPS_TAR}"
+          cp "${TL_PATH}" episodes/ep01_8min/timeline.json
+          mkdir -p episodes/ep01_8min/audio
+          cp "${AUDIO_PATH}" episodes/ep01_8min/audio/master_audio.mp3
+          tar -xzf "${CLIPS_TAR}" -C /tmp/clips
+          echo "Unpacked $(ls /tmp/clips/*.mp4 | wc -l) clips."
+          python3 toi_engine/cutaways.py
+
+      - name: Assemble final 1080p episode MP4 + 9-panel preview sheet
+        run: |
+          python3 -m toi_engine.assemble \
+            --episode episodes/ep01_8min \
+            --clips_dir /tmp/clips \
+            --audio episodes/ep01_8min/audio/master_audio.mp3 \
+            --out episodes/ep01_8min/out/ep01_final_1080p.mp4 \
+            --preview episodes/ep01_8min/out/preview_sheet.png
+
+      - name: QC check via ffprobe and build 24s hook preview clip
+        run: |
+          ffprobe -v error -show_entries format=duration,size,bit_rate \
+            -show_entries stream=codec_name,width,height,r_frame_rate,sample_rate,channels \
+            -of default=noprint_wrappers=1 episodes/ep01_8min/out/ep01_final_1080p.mp4
+          ffmpeg -y -i episodes/ep01_8min/out/ep01_final_1080p.mp4 -t 24 \
+            -vf scale=854:480 -c:v libx264 -preset fast -crf 26 \
+            -c:a aac -b:a 96k -movflags +faststart \
+            episodes/ep01_8min/out/ep01_hook_preview.mp4
+          ls -lh episodes/ep01_8min/out/
+
+      - name: Upload final deliverables artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ep01-final-1080p
+          path: |
+            episodes/ep01_8min/out/ep01_final_1080p.mp4
+            episodes/ep01_8min/out/preview_sheet.png
+            episodes/ep01_8min/out/ep01_hook_preview.mp4
+            episodes/ep01_8min/audio/master_audio.mp3
+            episodes/ep01_8min/thumbnail.jpg
+            episodes/ep01_8min/timeline.json
+          if-no-files-found: error
+
+      - name: Publish final deliverables to GitHub Release (ep01-final-1080p)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="ep01-final-1080p"
+          FILES=(
+            episodes/ep01_8min/out/ep01_final_1080p.mp4
+            episodes/ep01_8min/out/preview_sheet.png
+            episodes/ep01_8min/out/ep01_hook_preview.mp4
+            episodes/ep01_8min/audio/master_audio.mp3
+            episodes/ep01_8min/thumbnail.jpg
+            episodes/ep01_8min/timeline.json
+          )
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" "${FILES[@]}" --clobber
+          else
+            gh release create "${TAG}" "${FILES[@]}" \
+              --title "EP01 Final 1080p - Gravity Wristwatch (8m 18s)" \
+              --notes "Final 1080p 24fps (12fps-on-2s) TOI-style episode rendered on Colab T4 (Blender 5.2 LTS EEVEE) with 30 procedural SFX, 5 ducked music beds, Kokoro ONNX voiceover, 7 animated 2D cutaways, live HUD badges, and bold pop-captions."
+          fi
