@@ -31,6 +31,11 @@ on:
         required: false
         default: false
         type: boolean
+      episode_dir:
+        description: "Target episode directory (e.g. episodes/ep01_8min or episodes/lookdev_v2_20s)"
+        required: false
+        default: "episodes/ep01_8min"
+        type: string
 
 permissions:
   contents: write
@@ -44,6 +49,8 @@ jobs:
     if: ${{ !inputs.probe_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    env:
+      EP_DIR: ${{ inputs.episode_dir || 'episodes/ep01_8min' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -73,16 +80,16 @@ jobs:
 
       - name: Generate master_audio.mp3 + timeline.json + QC report
         run: |
-          python3 toi_engine/audio_gen.py
-          ls -lh episodes/ep01_8min/audio/master_audio.mp3 episodes/ep01_8min/timeline.json
+          PYTHONPATH=. python3 toi_engine/audio_gen.py --episode "${EP_DIR}"
+          ls -lh "${EP_DIR}/audio/master_audio.mp3" "${EP_DIR}/timeline.json"
 
       - name: Upload audio & timeline artifact
         uses: actions/upload-artifact@v4
         with:
           name: ep01-audio
           path: |
-            episodes/ep01_8min/audio/master_audio.mp3
-            episodes/ep01_8min/timeline.json
+            ${{ inputs.episode_dir || 'episodes/ep01_8min' }}/audio/master_audio.mp3
+            ${{ inputs.episode_dir || 'episodes/ep01_8min' }}/timeline.json
           if-no-files-found: error
 
   # ------------------------------------------------------------------
@@ -96,6 +103,7 @@ jobs:
     timeout-minutes: 80
     env:
       SESSION_NAME: ep01-t4
+      EP_DIR: ${{ inputs.episode_dir || 'episodes/ep01_8min' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -109,11 +117,16 @@ jobs:
 
       - name: Stage timeline.json and build minimal code bundle
         run: |
-          if [ -f /tmp/ep01_audio/timeline.json ]; then
-            cp /tmp/ep01_audio/timeline.json episodes/ep01_8min/timeline.json
+          TL_SRC=$(find /tmp/ep01_audio -name "timeline.json" | head -n 1 || true)
+          if [ -n "${TL_SRC}" ] && [ -f "${TL_SRC}" ]; then
+            cp "${TL_SRC}" "${EP_DIR}/timeline.json"
+          fi
+          EXTRA_FILES=""
+          if [ -f "${EP_DIR}/assets/kei_logo_decal.png" ]; then
+            EXTRA_FILES="${EP_DIR}/assets/kei_logo_decal.png"
           fi
           tar --exclude='__pycache__' --exclude='*.pyc' -czf /tmp/toi_bundle.tar.gz \
-            toi_engine episodes/ep01_8min/script.json episodes/ep01_8min/timeline.json
+            toi_engine "${EP_DIR}/script.json" "${EP_DIR}/timeline.json" ${EXTRA_FILES}
           ls -lh /tmp/toi_bundle.tar.gz
 
       - name: Verify COLAB_ADC_JSON secret and configure ADC
@@ -176,6 +189,7 @@ jobs:
             --env "SAMPLES=${{ inputs.samples || '2' }}" \
             --env "FPS=${{ inputs.fps || '12' }}" \
             --env "BEATS=${{ inputs.beats || 'all' }}" \
+            --env "EPISODE_DIR=${EP_DIR}" \
             --env "PROBE_ONLY=${PROBE_FLAG}" \
             -f toi_engine/colab_t4_job.py
 

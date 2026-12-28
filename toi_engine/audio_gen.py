@@ -600,7 +600,174 @@ def analyze_audio(mp3_path, timeline_path):
     return report
 
 
+def generate_lookdev_audio(script_path, out_dir):
+    """Per-shot 3-voice Kokoro ONNX audio + exact frame counts + RMS lip-sync envelopes."""
+    import math
+    from kokoro_onnx import Kokoro
+    from toi_engine.acting import compute_rms_envelope
+
+    script = json.loads(Path(script_path).read_text())
+    fps = int(script.get("fps_render", 12))
+    out_dir = Path(out_dir)
+    sfx_dir = out_dir / "sfx"
+    shots_dir = out_dir / "shots"
+    sfx_dir.mkdir(parents=True, exist_ok=True)
+    shots_dir.mkdir(parents=True, exist_ok=True)
+
+    # Synthesize only referenced SFX cleanly
+    sfx_names = sorted({s for sh in script["shots"] for s in sh.get("sfx", [])})
+    sfx_cache = {}
+    for name in sfx_names:
+        wav = _synth_sfx(name)
+        sf.write(sfx_dir / f"{name}.wav", wav, SR)
+        sfx_cache[name] = wav
+
+    # Load Kokoro & build 3 distinct character voices
+    kokoro = Kokoro(str(KOKORO_MODEL), str(KOKORO_VOICES))
+    voices = {}
+    for role, cfg in script["voices"].items():
+        voices[role] = (
+            cfg["wa"] * kokoro.get_voice_style(cfg["a"])
+            + cfg["wb"] * kokoro.get_voice_style(cfg["b"])
+        )
+
+    vo_chunks = []
+    timeline_shots = []
+    cursor_s = 0.0
+    total_frames = 0
+
+    for sh in script["shots"]:
+        sid = sh["id"]
+        role = sh["speaker"]
+        vcfg = script["voices"][role]
+        samples, sr_k = kokoro.create(sh["narration"], voice=voices[role], speed=vcfg["speed"], lang="en-us")
+        if sr_k != SR:
+            samples = signal.resample_poly(samples, SR, sr_k).astype(np.float32)
+        else:
+            samples = samples.astype(np.float32)
+
+        samples -= float(np.mean(samples))
+        pk = float(np.max(np.abs(samples)) + 1e-9)
+        samples = (samples / pk) * float(vcfg.get("gain", 0.80)) * _env_ad(len(samples), 0.008, 0.025)
+
+        raw_dur_s = len(samples) / SR
+        pad_f = int(sh.get("pad_frames", 0))
+        n_frames = max(6, math.ceil(raw_dur_s * fps) + pad_f)
+        exact_dur_s = n_frames / fps
+        exact_n = int(round(exact_dur_s * SR))
+
+        # Pad speech clip to EXACT frame-locked duration so audio/video desync is impossible!
+        if len(samples) < exact_n:
+            padded = np.concatenate([samples, np.zeros(exact_n - len(samples), dtype=np.float32)])
+        else:
+            padded = samples[:exact_n]
+
+        shot_wav = shots_dir / f"{sid}.wav"
+        sf.write(shot_wav, padded, SR, subtype="PCM_16")
+        rms_env = compute_rms_envelope(shot_wav, fps=fps, n_frames=n_frames)
+
+        start_s = cursor_s
+        end_s = start_s + exact_dur_s
+        vo_chunks.append(padded)
+        cursor_s = end_s
+        total_frames += n_frames
+
+        timeline_shots.append({
+            **sh,
+            "audio_start_sec": round(start_s, 4),
+            "audio_end_sec": round(end_s, 4),
+            "audio_dur_sec": round(raw_dur_s, 4),
+            "shot_dur_sec": round(exact_dur_s, 4),
+            "n_frames": n_frames,
+            "rms_env": rms_env,
+        })
+        print(f"  [{sid}] speaker={role:8s} raw={raw_dur_s:.2f}s -> {n_frames}f ({exact_dur_s:.2f}s)")
+
+    vo_track = np.concatenate(vo_chunks)
+    total_n = len(vo_track)
+    total_s = total_n / SR
+
+    # Subtle ambient outdoor tension bed (quiet under dialogue!)
+    t_all = np.linspace(0.0, total_s, total_n, endpoint=False, dtype=np.float32)
+    bed = _make_music_bed("bed_curious", total_s)[:total_n] * 0.22
+    # Gentle sunlit breeze air texture
+    rng = np.random.default_rng(77)
+    breeze = _butter(rng.standard_normal(total_n).astype(np.float32), [180, 950], "band") * 0.014
+    bed = bed + breeze * (0.7 + 0.3 * np.sin(2.0 * np.pi * 0.16 * t_all))
+
+    # Duck bed smoothly during voice
+    win = int(0.16 * SR)
+    env = np.convolve(np.abs(vo_track), np.ones(win, dtype=np.float32) / win, mode="same")
+    duck = np.clip(1.0 - env * 2.8, 0.38, 1.0)
+    mix = vo_track + bed * duck
+
+    # Place subtle synced SFX cues per shot
+    for ts in timeline_shots:
+        s0 = int(round(ts["audio_start_sec"] * SR))
+        for k, sname in enumerate(ts.get("sfx", [])):
+            wav = sfx_cache.get(sname)
+            if wav is None:
+                continue
+            off = s0 + int((0.15 + k * 0.45) * SR)
+            if sname == "clock_tick":
+                # Subtle 4-tick watch heartbeat during macro insert
+                for tk in range(4):
+                    tk_i = s0 + int((0.2 + tk * 0.95) * SR)
+                    if tk_i + len(wav) <= total_n:
+                        mix[tk_i:tk_i + len(wav)] += wav * 0.48
+            elif sname == "sub_bass_drop":
+                pos = min(total_n - len(wav), s0 + int(1.6 * SR))
+                if pos >= 0:
+                    mix[pos:pos + len(wav)] += wav * 0.40
+            elif off >= 0 and off + len(wav) <= total_n:
+                mix[off:off + len(wav)] += wav * 0.34
+
+    pk = float(np.max(np.abs(mix)) + 1e-9)
+    if pk > 0.96:
+        mix = mix * (0.96 / pk)
+
+    raw_wav = out_dir / "master_raw.wav"
+    master_mp3 = out_dir / "master_audio.mp3"
+    sf.write(raw_wav, mix, SR)
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-i", str(raw_wav),
+            "-af", "loudnorm=I=-15.5:TP=-1.5:LRA=6.0",
+            "-ar", "48000", "-ac", "2", "-b:a", "192k",
+            str(master_mp3),
+        ],
+        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+
+    timeline = {
+        "episode_id": script["episode_id"],
+        "title": script["title"],
+        "style": script.get("style", "lookdev_clean"),
+        "fps_render": fps,
+        "fps_output": int(script.get("fps_output", 24)),
+        "total_frames": total_frames,
+        "total_duration_sec": round(total_s, 4),
+        "voice_engine": "kokoro-onnx (narrator: am_michael/am_adam, kei: am_onyx/am_fenrir, devon: am_puck/am_eric)",
+        "logo_decal": script.get("logo_decal"),
+        "shots": timeline_shots,
+    }
+    tl_path = Path(script_path).parent / "timeline.json"
+    tl_path.write_text(json.dumps(timeline, indent=2))
+    print(f"Mastered {master_mp3} ({total_s:.2f}s, {total_frames} frames) -> {tl_path}")
+    return master_mp3, tl_path
+
+
 if __name__ == "__main__":
-    root = Path(__file__).resolve().parent.parent / "episodes" / "ep01_8min"
-    mp3, tl = generate_episode_audio(root / "script.json", root / "audio")
-    analyze_audio(mp3, tl)
+    import argparse
+    p = argparse.ArgumentParser()
+    p.add_argument("--episode", default="episodes/ep01_8min")
+    args = p.parse_args()
+    root = Path(args.episode)
+    if not root.is_absolute():
+        root = Path(__file__).resolve().parent.parent / args.episode
+    sc_data = json.loads((root / "script.json").read_text())
+    if sc_data.get("style") == "lookdev_clean":
+        mp3, tl = generate_lookdev_audio(root / "script.json", root / "audio")
+    else:
+        mp3, tl = generate_episode_audio(root / "script.json", root / "audio")
+        analyze_audio(mp3, tl)

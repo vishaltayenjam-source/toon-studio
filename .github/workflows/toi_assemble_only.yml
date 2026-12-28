@@ -8,6 +8,11 @@ on:
         required: true
         default: "52194040380"
         type: string
+      episode_dir:
+        description: "Target episode directory (episodes/ep01_8min or episodes/lookdev_v2_20s)"
+        required: false
+        default: "episodes/ep01_8min"
+        type: string
 
 permissions:
   contents: write
@@ -17,6 +22,8 @@ jobs:
   assemble-and-publish:
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    env:
+      EP_DIR: ${{ inputs.episode_dir || 'episodes/ep01_8min' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -46,73 +53,77 @@ jobs:
           run-id: ${{ inputs.source_run_id }}
           github-token: ${{ github.token }}
 
-      - name: Unpack clips, locate audio/timeline, and regenerate 2D cutaways
+      - name: Unpack clips, locate audio/timeline, and prepare assets
         run: |
-          echo "=== /tmp/ep01_audio tree ==="
-          find /tmp/ep01_audio -type f -exec ls -lh {} +
-          echo "=== /tmp/ep01_clips_tar tree ==="
-          find /tmp/ep01_clips_tar -type f -exec ls -lh {} +
           TL_PATH=$(find /tmp/ep01_audio -name "timeline.json" | head -n 1)
           AUDIO_PATH=$(find /tmp/ep01_audio -name "master_audio.mp3" | head -n 1)
           CLIPS_TAR=$(find /tmp/ep01_clips_tar -name "ep01_clips.tar.gz" | head -n 1)
           test -n "${TL_PATH}" && test -n "${AUDIO_PATH}" && test -n "${CLIPS_TAR}"
-          cp "${TL_PATH}" episodes/ep01_8min/timeline.json
-          mkdir -p episodes/ep01_8min/audio
-          cp "${AUDIO_PATH}" episodes/ep01_8min/audio/master_audio.mp3
+          cp "${TL_PATH}" "${EP_DIR}/timeline.json"
+          mkdir -p "${EP_DIR}/audio"
+          cp "${AUDIO_PATH}" "${EP_DIR}/audio/master_audio.mp3"
           tar -xzf "${CLIPS_TAR}" -C /tmp/clips
           echo "Unpacked $(ls /tmp/clips/*.mp4 | wc -l) clips."
-          python3 toi_engine/cutaways.py
+          if [ "${EP_DIR}" = "episodes/ep01_8min" ]; then
+            python3 toi_engine/cutaways.py
+          fi
 
-      - name: Assemble final 1080p episode MP4 + 9-panel preview sheet
+      - name: Assemble final MP4 + preview contact sheet
         run: |
+          if [ "${EP_DIR}" = "episodes/lookdev_v2_20s" ]; then
+            OUT_MP4="${EP_DIR}/out/lookdev_v2_20s.mp4"
+            OUT_SHEET="${EP_DIR}/out/lookdev_v2_sheet.png"
+            TAG="lookdev-v2-20s"
+          else
+            OUT_MP4="${EP_DIR}/out/ep01_final_1080p.mp4"
+            OUT_SHEET="${EP_DIR}/out/preview_sheet.png"
+            TAG="ep01-final-1080p"
+          fi
+          echo "OUT_MP4=${OUT_MP4}" >> "${GITHUB_ENV}"
+          echo "OUT_SHEET=${OUT_SHEET}" >> "${GITHUB_ENV}"
+          echo "REL_TAG=${TAG}" >> "${GITHUB_ENV}"
           python3 -m toi_engine.assemble \
-            --episode episodes/ep01_8min \
+            --episode "${EP_DIR}" \
             --clips_dir /tmp/clips \
-            --audio episodes/ep01_8min/audio/master_audio.mp3 \
-            --out episodes/ep01_8min/out/ep01_final_1080p.mp4 \
-            --preview episodes/ep01_8min/out/preview_sheet.png
+            --audio "${EP_DIR}/audio/master_audio.mp3" \
+            --out "${OUT_MP4}" \
+            --preview "${OUT_SHEET}"
 
-      - name: QC check via ffprobe and build 24s hook preview clip
+      - name: QC check via ffprobe
         run: |
           ffprobe -v error -show_entries format=duration,size,bit_rate \
             -show_entries stream=codec_name,width,height,r_frame_rate,sample_rate,channels \
-            -of default=noprint_wrappers=1 episodes/ep01_8min/out/ep01_final_1080p.mp4
-          ffmpeg -y -i episodes/ep01_8min/out/ep01_final_1080p.mp4 -t 24 \
-            -vf scale=854:480 -c:v libx264 -preset fast -crf 26 \
-            -c:a aac -b:a 96k -movflags +faststart \
-            episodes/ep01_8min/out/ep01_hook_preview.mp4
-          ls -lh episodes/ep01_8min/out/
+            -of default=noprint_wrappers=1 "${OUT_MP4}"
+          ls -lh "${EP_DIR}/out/"
 
       - name: Upload final deliverables artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ep01-final-1080p
+          name: ${{ inputs.episode_dir == 'episodes/lookdev_v2_20s' && 'lookdev-v2-20s' || 'ep01-final-1080p' }}
           path: |
-            episodes/ep01_8min/out/ep01_final_1080p.mp4
-            episodes/ep01_8min/out/preview_sheet.png
-            episodes/ep01_8min/out/ep01_hook_preview.mp4
-            episodes/ep01_8min/audio/master_audio.mp3
-            episodes/ep01_8min/thumbnail.jpg
-            episodes/ep01_8min/timeline.json
+            ${{ env.OUT_MP4 }}
+            ${{ env.OUT_SHEET }}
+            ${{ inputs.episode_dir || 'episodes/ep01_8min' }}/audio/master_audio.mp3
+            ${{ inputs.episode_dir || 'episodes/ep01_8min' }}/timeline.json
           if-no-files-found: error
 
-      - name: Publish final deliverables to GitHub Release (ep01-final-1080p)
+      - name: Publish final deliverables to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="ep01-final-1080p"
           FILES=(
-            episodes/ep01_8min/out/ep01_final_1080p.mp4
-            episodes/ep01_8min/out/preview_sheet.png
-            episodes/ep01_8min/out/ep01_hook_preview.mp4
-            episodes/ep01_8min/audio/master_audio.mp3
-            episodes/ep01_8min/thumbnail.jpg
-            episodes/ep01_8min/timeline.json
+            "${OUT_MP4}"
+            "${OUT_SHEET}"
+            "${EP_DIR}/audio/master_audio.mp3"
+            "${EP_DIR}/timeline.json"
           )
-          if gh release view "${TAG}" >/dev/null 2>&1; then
-            gh release upload "${TAG}" "${FILES[@]}" --clobber
+          if [ -f "${EP_DIR}/thumbnail.jpg" ]; then
+            FILES+=("${EP_DIR}/thumbnail.jpg")
+          fi
+          if gh release view "${REL_TAG}" >/dev/null 2>&1; then
+            gh release upload "${REL_TAG}" "${FILES[@]}" --clobber
           else
-            gh release create "${TAG}" "${FILES[@]}" \
-              --title "EP01 Final 1080p - Gravity Wristwatch (8m 18s)" \
-              --notes "Final 1080p 24fps (12fps-on-2s) TOI-style episode rendered on Colab T4 (Blender 5.2 LTS EEVEE) with 30 procedural SFX, 5 ducked music beds, Kokoro ONNX voiceover, 7 animated 2D cutaways, live HUD badges, and bold pop-captions."
+            gh release create "${REL_TAG}" "${FILES[@]}" \
+              --title "Release ${REL_TAG}" \
+              --notes "1080p 24fps (12fps-on-2s) TOI-style render from ${EP_DIR} (source run ${{ inputs.source_run_id }})."
           fi

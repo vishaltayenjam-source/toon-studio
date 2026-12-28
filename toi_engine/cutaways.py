@@ -238,6 +238,62 @@ def make_face(expr):
         _curved_pill(d, [128, 144, 222, 186], 205, 335, width=22)
         _curved_pill(d, [290, 144, 384, 186], 205, 335, width=22)
         _curved_pill(d, [212, 326, 300, 374], 25, 155, width=18)
+    elif expr == "deadpan_flat":
+        # Ultra-clean TOI deadpan hero face: heavy flat indigo brows, half-lidded glossy eyes, flat line mouth
+        _bold_solid_eye(d, 172, 252, w=78, h=94, lid=0.46)
+        _bold_solid_eye(d, 340, 252, w=78, h=94, lid=0.46)
+        _pill_bar(d, (118, 162), (222, 166), width=28)
+        _pill_bar(d, (290, 166), (394, 162), width=28)
+        _pill_bar(d, (218, 356), (294, 356), width=19)
+    elif expr == "deadpan_blink":
+        # Single slow neutral closed-eye blink for deadpan beats (no goofy grin!)
+        _pill_bar(d, (130, 258), (216, 258), width=22)
+        _pill_bar(d, (296, 258), (382, 258), width=22)
+        _pill_bar(d, (118, 168), (222, 172), width=28)
+        _pill_bar(d, (290, 172), (394, 168), width=28)
+        _pill_bar(d, (218, 356), (294, 356), width=19)
+    elif expr == "smug_smirk":
+        # Cocky rival smirk: tilted heavy brows, sharp half-lids, asymmetric smirk
+        _bold_solid_eye(d, 172, 248, w=78, h=96, lid=0.36)
+        _bold_solid_eye(d, 340, 248, w=78, h=96, lid=0.36)
+        _pill_bar(d, (118, 148), (222, 164), width=28)
+        _curved_pill(d, [286, 114, 396, 168], 198, 342, width=28)
+        _curved_pill(d, [218, 326, 316, 372], 14, 142, width=20)
+    elif expr == "skeptical_brow":
+        # Confused/rattled reaction: one brow shot way up, one narrowed flat, tight uncertain mouth
+        _bold_solid_eye(d, 172, 254, w=76, h=88, lid=0.36)
+        _bold_solid_eye(d, 340, 244, w=82, h=104, lid=0.06)
+        _pill_bar(d, (118, 174), (222, 180), width=28)
+        _curved_pill(d, [286, 98, 396, 154], 198, 342, width=28)
+        _pill_bar(d, (216, 360), (296, 350), width=19)
+    elif expr == "talk_open":
+        # Clean deadpan talking open mouth (for RMS lip-sync on Kei/Devon)
+        _bold_solid_eye(d, 172, 250, w=78, h=94, lid=0.40)
+        _bold_solid_eye(d, 340, 250, w=78, h=94, lid=0.40)
+        _pill_bar(d, (118, 158), (222, 164), width=28)
+        _pill_bar(d, (290, 164), (394, 158), width=28)
+        box = [_s(216), _s(336), _s(296), _s(388)]
+        d.rounded_rectangle(box, radius=_s(20), fill=MOUTH_DARK, outline=INK, width=_s(13))
+        d.ellipse([_s(232), _s(364), _s(280), _s(384)], fill=TONGUE)
+        d.rounded_rectangle(box, radius=_s(20), outline=INK, width=_s(13))
+    elif expr == "talk_closed":
+        _bold_solid_eye(d, 172, 250, w=78, h=94, lid=0.40)
+        _bold_solid_eye(d, 340, 250, w=78, h=94, lid=0.40)
+        _pill_bar(d, (118, 158), (222, 164), width=28)
+        _pill_bar(d, (290, 164), (394, 158), width=28)
+        _pill_bar(d, (224, 358), (288, 358), width=19)
+    elif expr == "devon_talk_open":
+        _bold_solid_eye(d, 172, 248, w=78, h=96, lid=0.34)
+        _bold_solid_eye(d, 340, 248, w=78, h=96, lid=0.34)
+        _pill_bar(d, (118, 148), (222, 164), width=28)
+        _curved_pill(d, [286, 114, 396, 168], 198, 342, width=28)
+        box = [_s(212), _s(330), _s(306), _s(392)]
+        d.rounded_rectangle(box, radius=_s(22), fill=MOUTH_DARK, outline=INK, width=_s(13))
+        d.rectangle([_s(220), _s(336), _s(298), _s(350)], fill=WHITE)
+        d.ellipse([_s(232), _s(364), _s(286), _s(388)], fill=TONGUE)
+        d.rounded_rectangle(box, radius=_s(22), outline=INK, width=_s(13))
+    elif expr == "devon_talk_closed":
+        return make_face("smug_smirk")
     else:
         return make_face("smug")
 
@@ -251,6 +307,8 @@ def generate_all_faces(out_dir):
         "happy", "blink", "shocked", "grin", "bored",
         "smug", "strained", "sweat", "determined", "laugh",
         "warm", "wink", "calm",
+        "deadpan_flat", "deadpan_blink", "smug_smirk", "skeptical_brow",
+        "talk_open", "talk_closed", "devon_talk_open", "devon_talk_closed",
     ]
     for e in exprs:
         make_face(e).save(out_dir / f"{e}.png", "PNG")

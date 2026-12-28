@@ -217,6 +217,149 @@ def assemble_episode(ep_dir, clips_dir, out_mp4, audio_mp3=None, preview_out=Non
     return out_mp4
 
 
+def _build_glass_hud_assets(hud_cfg, tmp_dir, card_size=(468, 152), radius=14):
+    """Build rounded mask + frosted border/text overlay PNGs for real live FFmpeg backdrop blur HUD."""
+    W, H = card_size
+    # 1. Rounded-rectangle alpha mask for live boxblur clip
+    mask = Image.new("L", (W, H), 0)
+    md = ImageDraw.Draw(mask)
+    md.rounded_rectangle([0, 0, W - 1, H - 1], radius=radius, fill=255)
+    mask_path = tmp_dir / "glass_mask.png"
+    mask.save(mask_path, "PNG")
+
+    # 2. Translucent dark charcoal fill rgba(14,16,22,0.58) + 1px hairline border rgba(255,255,255,0.14) + typography
+    card = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(card)
+    d.rounded_rectangle(
+        [0, 0, W - 1, H - 1],
+        radius=radius,
+        fill=(14, 16, 22, 148),
+        outline=(255, 255, 255, 36),
+        width=1,
+    )
+    f_micro = load_font(17, True)
+    f_hero = load_font(56, True)
+    f_sub = load_font(17, False)
+
+    d.text((26, 26), hud_cfg["micro_label"], font=f_micro, fill=(205, 212, 226, 215), anchor="lm")
+    d.text((26, 74), hud_cfg["hero_stat"], font=f_hero, fill=(255, 255, 255, 255), anchor="lm")
+    # Subtle divider hairline
+    d.line([(26, 114), (W - 26, 114)], fill=(255, 255, 255, 32), width=1)
+    d.text((26, 132), hud_cfg["sub_line"], font=f_sub, fill=(224, 228, 238, 220), anchor="lm")
+
+    card_path = tmp_dir / "glass_card.png"
+    card.save(card_path, "PNG")
+    return mask_path, card_path
+
+
+def _composite_glass_hud(src_mp4, hud_cfg, dur_s, tmp_dir, out_mp4, x=36, y=36):
+    """Apply real live backdrop-blurred frosted-glass HUD with smooth 0.25s fade-in and fade-out."""
+    W, H = 468, 152
+    mask_png, card_png = _build_glass_hud_assets(hud_cfg, tmp_dir, card_size=(W, H), radius=14)
+    fade_out_st = max(0.25, dur_s - 0.28)
+    filt = (
+        f"[0:v]split=2[base][bg];"
+        f"[bg]crop={W}:{H}:{x}:{y},boxblur=luma_radius=18:luma_power=2:chroma_radius=10:chroma_power=2,format=rgba[blur];"
+        f"[1:v]format=gray[msk];"
+        f"[blur][msk]alphamerge[blur_round];"
+        f"[blur_round][2:v]overlay=0:0:format=auto,"
+        f"fade=t=in:st=0.05:d=0.25:alpha=1,"
+        f"fade=t=out:st={fade_out_st:.3f}:d=0.25:alpha=1[hud];"
+        f"[base][hud]overlay={x}:{y}:format=auto,format=yuv420p[v]"
+    )
+    _run_ffmpeg(
+        [
+            "ffmpeg", "-y",
+            "-i", str(src_mp4),
+            "-loop", "1", "-t", f"{dur_s:.3f}", "-i", str(mask_png),
+            "-loop", "1", "-t", f"{dur_s:.3f}", "-i", str(card_png),
+            "-filter_complex", filt,
+            "-map", "[v]",
+            "-c:v", "libx264", "-preset", "fast", "-crf", "17",
+            "-r", "24", "-pix_fmt", "yuv420p",
+            str(out_mp4),
+        ],
+        "glass_hud composite",
+    )
+    return out_mp4
+
+
+def assemble_lookdev(ep_dir, clips_dir, out_mp4, audio_mp3=None, preview_out=None):
+    """Clean Look-Dev v2 assembly: zero cutaways, zero pills, zero captions, live frosted-glass HUD on Shot 5."""
+    ep_dir = Path(ep_dir)
+    clips_dir = Path(clips_dir)
+    out_mp4 = Path(out_mp4)
+    out_mp4.parent.mkdir(parents=True, exist_ok=True)
+    tl = json.loads((ep_dir / "timeline.json").read_text())
+    audio_mp3 = Path(audio_mp3) if audio_mp3 else (ep_dir / "audio" / "master_audio.mp3")
+    if not audio_mp3.is_file():
+        raise FileNotFoundError(f"Missing master audio: {audio_mp3}")
+
+    tmp_dir = out_mp4.parent / "_assemble_tmp"
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+
+    segs = []
+    for sh in tl["shots"]:
+        sid = sh["id"]
+        dur_s = float(sh["shot_dur_sec"])
+        src_mp4 = clips_dir / f"{sid}.mp4"
+        if not src_mp4.is_file():
+            raise FileNotFoundError(f"Missing rendered lookdev shot clip: {src_mp4}")
+
+        synced = tmp_dir / f"sync_{sid}.mp4"
+        _run_ffmpeg(
+            [
+                "ffmpeg", "-y", "-i", str(src_mp4),
+                "-vf", f"scale=1920:1080,tpad=stop_mode=clone:stop_duration=2.0,trim=duration={dur_s:.4f},setpts=PTS-STARTPTS",
+                "-c:v", "libx264", "-preset", "fast", "-crf", "17",
+                "-r", "24", "-pix_fmt", "yuv420p", str(synced),
+            ],
+            f"sync {sid}",
+        )
+        if sh.get("glass_hud"):
+            ov = tmp_dir / f"hud_{sid}.mp4"
+            _composite_glass_hud(synced, sh["glass_hud"], dur_s, tmp_dir, ov, x=36, y=36)
+            segs.append(ov)
+            print(f"Prepared {sid} ({dur_s:.2f}s) WITH frosted-glass HUD", flush=True)
+        else:
+            segs.append(synced)
+            print(f"Prepared {sid} ({dur_s:.2f}s) clean", flush=True)
+
+    concat_list = tmp_dir / "concat.txt"
+    concat_list.write_text("\n".join(f"file '{p.resolve()}'" for p in segs))
+
+    _run_ffmpeg(
+        [
+            "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_list),
+            "-i", str(audio_mp3),
+            "-map", "0:v:0", "-map", "1:a:0",
+            "-c:v", "libx264", "-preset", "medium", "-crf", "17",
+            "-r", "24", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+            "-shortest", "-movflags", "+faststart",
+            str(out_mp4),
+        ],
+        "lookdev final concat + mux",
+    )
+    print(f"ASSEMBLED LOOKDEV VIDEO -> {out_mp4} ({out_mp4.stat().st_size / (1024*1024):.1f} MB)", flush=True)
+
+    if preview_out is not None:
+        preview_out = Path(preview_out)
+        frame_paths, labels = [], []
+        for idx, sh in enumerate(tl["shots"]):
+            ts = float(sh["audio_start_sec"]) + float(sh["shot_dur_sec"]) * 0.52
+            fp = tmp_dir / f"ld_{idx}.png"
+            _run_ffmpeg(
+                ["ffmpeg", "-y", "-ss", f"{ts:.3f}", "-i", str(out_mp4), "-frames:v", "1", str(fp)],
+                f"sheet {sh['id']}",
+            )
+            frame_paths.append(fp)
+            labels.append(f"{sh['id']}  {sh['shot_type']}  ({ts:.1f}s)")
+        make_contact_sheet(frame_paths, labels, preview_out, cols=3, thumb_size=(640, 360))
+        print(f"Saved 6-panel lookdev sheet -> {preview_out}", flush=True)
+    return out_mp4
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--episode", default="episodes/ep01_8min")
@@ -225,4 +368,8 @@ if __name__ == "__main__":
     p.add_argument("--audio", default=None)
     p.add_argument("--preview", default="episodes/ep01_8min/out/preview_sheet.png")
     args = p.parse_args()
-    assemble_episode(args.episode, args.clips_dir, args.out, args.audio, args.preview)
+    tl_data = json.loads((Path(args.episode) / "timeline.json").read_text())
+    if tl_data.get("style") == "lookdev_clean":
+        assemble_lookdev(args.episode, args.clips_dir, args.out, args.audio, args.preview)
+    else:
+        assemble_episode(args.episode, args.clips_dir, args.out, args.audio, args.preview)

@@ -256,6 +256,35 @@ def make_face_material(name, face_png_path):
     return mat
 
 
+def make_decal_material(name, png_path, strength=0.95):
+    """Crisp transparent RGBA decal shader (chest logo, watch dial) without outline bloat."""
+    if name in bpy.data.materials:
+        mat = bpy.data.materials[name]
+    else:
+        mat = bpy.data.materials.new(name=name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    tex.name = "DecalTextureNode"
+    tex.extension = "CLIP"
+    if png_path:
+        img = bpy.data.images.load(str(png_path), check_existing=True)
+        img.alpha_mode = "STRAIGHT"
+        tex.image = img
+    emit = nt.nodes.new("ShaderNodeEmission")
+    emit.inputs["Strength"].default_value = strength
+    transp = nt.nodes.new("ShaderNodeBsdfTransparent")
+    mix = nt.nodes.new("ShaderNodeMixShader")
+    nt.links.new(tex.outputs["Color"], emit.inputs["Color"])
+    nt.links.new(tex.outputs["Alpha"], mix.inputs["Fac"])
+    nt.links.new(transp.outputs["BSDF"], mix.inputs[1])
+    nt.links.new(emit.outputs["Emission"], mix.inputs[2])
+    nt.links.new(mix.outputs["Shader"], out.inputs["Surface"])
+    return mat
+
+
 def apply_style(obj, mat, outline_mat=None, thickness=0.014, smooth=True):
     """Assign material + bold inverted-hull Solidify outline (strictly for characters & hero props!)."""
     obj.data.materials.clear()

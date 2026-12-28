@@ -114,7 +114,7 @@ def install_blender():
     print(f"Installed: {ver}", flush=True)
 
 
-def extract_bundle():
+def extract_bundle(episode_dir="episodes/ep01_8min"):
     if not BUNDLE_PATH.is_file():
         alt = list(Path("/content").rglob("toi_bundle.tar.gz"))
         if not alt:
@@ -126,8 +126,15 @@ def extract_bundle():
     with tarfile.open(BUNDLE_PATH, "r:gz") as tf:
         tf.extractall(WORK_ROOT)
     print(f"Extracted bundle to {WORK_ROOT}", flush=True)
-    run_stream([sys.executable, "toi_engine/cutaways.py"], cwd=WORK_ROOT)
-    run_stream([sys.executable, "toi_engine/textures.py"], cwd=WORK_ROOT)
+    if episode_dir == "episodes/ep01_8min":
+        run_stream([sys.executable, "toi_engine/cutaways.py"], cwd=WORK_ROOT)
+        run_stream([sys.executable, "toi_engine/textures.py"], cwd=WORK_ROOT)
+    else:
+        run_stream([
+            sys.executable, "-c",
+            f"from pathlib import Path; from toi_engine.cutaways import generate_all_faces; "
+            f"generate_all_faces(Path('{episode_dir}') / 'assets' / 'faces')",
+        ], cwd=WORK_ROOT)
 
 
 def probe_and_benchmark_gpu_eevee(res, samples):
@@ -246,14 +253,15 @@ def main():
     fps = int(os.environ.get("FPS", "12"))
     samples = int(os.environ.get("SAMPLES", "4"))
     beats = os.environ.get("BEATS", "all")
+    episode_dir = os.environ.get("EPISODE_DIR", "episodes/ep01_8min")
     probe_only = os.environ.get("PROBE_ONLY", "0") == "1"
 
-    print(f"=== TOI COLAB T4 JOB (res={res}, fps={fps}, samples={samples}, beats={beats}, probe_only={probe_only}) ===", flush=True)
+    print(f"=== TOI COLAB T4 JOB (episode={episode_dir}, res={res}, fps={fps}, samples={samples}, beats={beats}, probe_only={probe_only}) ===", flush=True)
     ensure_nvidia_gpu()
     install_system_deps()
     inspect_egl_vulkan()
     install_blender()
-    extract_bundle()
+    extract_bundle(episode_dir)
 
     base_env = os.environ.copy()
     base_env.pop("LIBGL_ALWAYS_SOFTWARE", None)
@@ -272,7 +280,7 @@ def main():
         *prefix, str(BLENDER_BIN), "-b", "--factory-startup", "--python-exit-code", "1",
         *backend_args,
         "-P", "toi_engine/render_shot.py", "--",
-        "--episode", "episodes/ep01_8min",
+        "--episode", episode_dir,
         "--out_dir", str(CLIPS_DIR),
         "--beats", beats,
         "--res", str(res),
@@ -288,9 +296,12 @@ def main():
     if not clips:
         raise RuntimeError("Zero MP4 clips were rendered!")
 
-    tl = json.loads((WORK_ROOT / "episodes/ep01_8min/timeline.json").read_text())
+    tl = json.loads((WORK_ROOT / episode_dir / "timeline.json").read_text())
     if beats == "all":
-        expected = [b["id"] for b in tl["beats"] if not b.get("cutaway")]
+        if tl.get("style") == "lookdev_clean":
+            expected = [s["id"] for s in tl["shots"]]
+        else:
+            expected = [b["id"] for b in tl["beats"] if not b.get("cutaway")]
         got = {p.stem for p in clips}
         missing = [bid for bid in expected if bid not in got]
         if missing:

@@ -1,0 +1,98 @@
+{
+  "episode_id": "lookdev_v2_20s",
+  "title": "Look-Dev v2 Vertical Slice — Courtyard Confrontation",
+  "style": "lookdev_clean",
+  "fps_render": 12,
+  "fps_output": 24,
+  "resolution": [1920, 1080],
+  "logo_decal": "episodes/lookdev_v2_20s/assets/kei_logo_decal.png",
+  "voices": {
+    "narrator": { "a": "am_michael", "wa": 0.65, "b": "am_adam", "wb": 0.35, "speed": 1.06, "gain": 0.80 },
+    "kei":      { "a": "am_onyx",    "wa": 0.70, "b": "am_fenrir", "wb": 0.30, "speed": 0.96, "gain": 0.78 },
+    "devon":    { "a": "am_puck",    "wa": 0.75, "b": "am_eric", "wb": 0.25, "speed": 1.08, "gain": 0.82 }
+  },
+  "shots": [
+    {
+      "id": "s01",
+      "shot_type": "wide_establishing",
+      "set": "school_courtyard",
+      "speaker": "narrator",
+      "narration": "Everyone in this cafeteria expects you to explode.",
+      "pad_frames": 4,
+      "sfx": ["hud_pop"],
+      "music": "courtyard_tension",
+      "kei_expr": "deadpan_flat",
+      "devon_expr": "smug_smirk",
+      "glass_hud": null
+    },
+    {
+      "id": "s02",
+      "shot_type": "medium_two_shot",
+      "set": "school_courtyard",
+      "speaker": "devon",
+      "narration": "Oops. Careful where you sit, scholarship kid.",
+      "pad_frames": 4,
+      "sfx": ["spoon_clink_slow"],
+      "music": "courtyard_tension",
+      "kei_expr": "deadpan_flat",
+      "devon_expr": "smug_smirk",
+      "glass_hud": null
+    },
+    {
+      "id": "s03",
+      "shot_type": "ots_kei",
+      "set": "school_courtyard",
+      "speaker": "narrator",
+      "narration": "Forty students freeze. Your heart doesn't even flinch.",
+      "pad_frames": 6,
+      "sfx": ["heartbeat_riser"],
+      "music": "courtyard_tension",
+      "kei_expr": "deadpan_flat",
+      "devon_expr": "smug_smirk",
+      "glass_hud": null
+    },
+    {
+      "id": "s04",
+      "shot_type": "cu_kei_napkin",
+      "set": "school_courtyard",
+      "speaker": "kei",
+      "narration": "You missed a spot.",
+      "pad_frames": 8,
+      "sfx": ["paper_slap"],
+      "music": "courtyard_tension",
+      "kei_expr": "deadpan_flat",
+      "devon_expr": "smug_smirk",
+      "glass_hud": null
+    },
+    {
+      "id": "s05",
+      "shot_type": "macro_watch_hud",
+      "set": "school_courtyard",
+      "speaker": "narrator",
+      "narration": "Because if your pulse hits one hundred... you lose ten million dollars.",
+      "pad_frames": 6,
+      "sfx": ["clock_tick", "sub_bass_drop"],
+      "music": "courtyard_tension",
+      "kei_expr": "deadpan_flat",
+      "devon_expr": "smug_smirk",
+      "glass_hud": {
+        "micro_label": "HEART RATE",
+        "hero_stat": "74 BPM",
+        "sub_line": "LIMIT: 100 BPM  |  PRIZE: $10,000,000"
+      }
+    },
+    {
+      "id": "s06",
+      "shot_type": "cu_devon_reaction",
+      "set": "school_courtyard",
+      "speaker": "narrator",
+      "narration": "And Devon has no idea he's being played.",
+      "pad_frames": 8,
+      "sfx": ["sigh_relief"],
+      "music": "courtyard_tension",
+      "kei_expr": "deadpan_flat",
+      "devon_expr": "skeptical_brow",
+      "glass_hud": null
+    }
+  ]
+}

@@ -499,6 +499,14 @@ def main():
     res_x, res_y = (1920, 1080) if args.res == 1080 else (960, 540)
     want = None if args.beats == "all" else {s.strip() for s in args.beats.split(",") if s.strip()}
 
+    if tl.get("style") == "lookdev_clean":
+        from toi_engine.render_lookdev import render_lookdev_episode
+        render_lookdev_episode(
+            tl, ep_dir, out_dir, res_x, res_y, args.fps, args.samples,
+            want=want, skip_existing=args.skip_existing,
+        )
+        return
+
     # Group beats by (set, night) so compiled shaders stay maximally warm across all 31 shots!
     set_order = {"bedroom": 0, "kitchen": 1, "school_gym": 2, "city_bridge": 3}
     jobs = []

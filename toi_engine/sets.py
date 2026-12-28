@@ -455,4 +455,101 @@ def build_set(set_name, scene, cracked=False, night=False, fridge_lifted=False):
         if cracked:
             _add_cracks("BridgeCrater", (-0.25, -0.15), 1.50, col, m_ink, z_height=0.024)
 
+    elif set_name == "school_courtyard":
+        # Bright warm-sunlit outdoor lunch courtyard (crisp directional shadows + lush bokeh background!)
+        setup_world_lighting(
+            scene,
+            bg_hex="#CBE7FF",
+            bg_strength=0.72,
+            sun_energy=3.0,
+            sun_rot=(42.0, 24.0, -38.0),
+            sun_hex="#FFF1C9",
+        )
+        # Warm stone courtyard ground + subtle paving grid lines (outline-free so characters POP!)
+        m_ground = make_soft_env_material("Mat_CourtGround", "#E6D8C5", roughness=0.95, emission_boost=0.04)
+        m_grout = make_soft_env_material("Mat_CourtGrout", "#CEBEA8", roughness=0.98, emission_boost=0.02)
+        m_grass = make_soft_env_material("Mat_CourtGrass", "#6EBA68", roughness=0.92, emission_boost=0.04)
+        _box("CourtGround", (24.0, 22.0, 0.10), (0.0, 3.0, -0.05), m_ground, col, bevel=0.0)
+        for gx in range(-6, 7, 2):
+            _box(f"GroutX_{gx}", (0.04, 16.0, 0.012), (float(gx), 3.0, 0.002), m_grout, col, bevel=0.0)
+        for gy in range(-2, 10, 2):
+            _box(f"GroutY_{gy}", (16.0, 0.04, 0.012), (0.0, float(gy), 0.002), m_grout, col, bevel=0.0)
+        # Lush lawn strip along back facade
+        _box("LawnStrip", (22.0, 4.5, 0.08), (0.0, 6.2, 0.0), m_grass, col, bevel=0.02)
+
+        # Bright sky backdrop far behind school facade
+        m_sky = make_emissive_material("Mat_CourtSky", "#AED9FF", strength=1.08)
+        _plane_uv("SkyWall", 32.0, 14.0, (0.0, 14.5, 6.2), m_sky, col)
+
+        # School building facade with crisp windows, awning & warm sunlit walls
+        m_facade = make_soft_env_material("Mat_SchoolWall", "#F6E9D5", roughness=0.92, emission_boost=0.08)
+        m_trim = make_soft_env_material("Mat_SchoolTrim", "#DFCBB0", roughness=0.90)
+        m_awning = make_soft_env_material("Mat_Awning", "#2A6B52", roughness=0.86)
+        m_win_gl = make_emissive_material("Mat_SchoolWin", "#8CC7EC", strength=0.82)
+        m_win_fr = make_soft_env_material("Mat_SchoolWinFr", "#FFFBF4", roughness=0.88)
+
+        _box("SchoolFacade", (20.0, 1.2, 6.4), (0.0, 8.8, 3.2), m_facade, col, bevel=0.02)
+        _box("SchoolBase", (20.0, 1.32, 0.68), (0.0, 8.76, 0.34), m_trim, col, bevel=0.02)
+        _box("SchoolRoofLip", (20.4, 1.65, 0.32), (0.0, 8.55, 6.35), m_trim, col, bevel=0.02)
+        _box("SchoolAwning", (8.2, 1.55, 0.22), (0.0, 7.65, 2.75), m_awning, col, bevel=0.03, rot_deg=(12.0, 0.0, 0.0))
+
+        for wx in (-5.6, -2.8, 0.0, 2.8, 5.6):
+            for wz in (1.75, 4.35):
+                _box(f"WinFr_{wx}_{wz}", (1.58, 0.14, 1.36), (wx, 8.16, wz), m_win_fr, col, bevel=0.02)
+                _box(f"WinGl_{wx}_{wz}", (1.36, 0.16, 1.14), (wx, 8.15, wz), m_win_gl, col, bevel=0.01)
+                _box(f"WinMullV_{wx}_{wz}", (0.06, 0.18, 1.16), (wx, 8.14, wz), m_win_fr, col, bevel=0.0)
+                _box(f"WinMullH_{wx}_{wz}", (1.38, 0.18, 0.06), (wx, 8.14, wz), m_win_fr, col, bevel=0.0)
+
+        # Stylized rounded courtyard trees (rich layered canopy greens catching sunlight)
+        m_trunk = make_soft_env_material("Mat_TreeTrunk", "#7A5438", roughness=0.92)
+        m_leaf_a = make_soft_env_material("Mat_LeafA", "#4F9F58", roughness=0.88)
+        m_leaf_b = make_soft_env_material("Mat_LeafB", "#73C06A", roughness=0.88)
+        tree_spots = [(-4.8, 5.4, 1.12), (4.6, 5.6, 1.05), (-2.2, 6.4, 0.88), (2.9, 6.5, 0.92)]
+        for ti, (tx, ty, ts) in enumerate(tree_spots):
+            _cyl(f"Trunk_{ti}", 0.20 * ts, 1.85 * ts, (tx, ty, 0.92 * ts), m_trunk, col, segs=12)
+            _sphere(f"CanopyA_{ti}", 1.12 * ts, (1.12, 0.95, 0.92), (tx, ty, 2.38 * ts), m_leaf_a, col, 18, 14)
+            _sphere(f"CanopyB_{ti}", 0.82 * ts, (1.05, 0.92, 0.86), (tx + 0.42 * ts, ty - 0.18 * ts, 2.85 * ts), m_leaf_b, col, 16, 12)
+            _sphere(f"CanopyC_{ti}", 0.68 * ts, (1.08, 0.92, 0.85), (tx - 0.48 * ts, ty - 0.12 * ts, 2.18 * ts), m_leaf_b, col, 16, 12)
+
+        # Courtyard outdoor lunch table + benches (Kei sits on back bench facing camera -Y!)
+        m_wood = make_soft_env_material("Mat_TableWood", "#D49B63", roughness=0.86)
+        m_leg = make_soft_env_material("Mat_TableMetal", "#475569", roughness=0.65)
+        # Table top at Z = 0.72m, centered at (0.0, 0.0)
+        _box("LunchTableTop", (1.85, 0.92, 0.065), (0.0, -0.58, 0.72), m_wood, col, bevel=0.02)
+        for lx in (-0.72, 0.72):
+            _box(f"TableLeg_{lx}", (0.075, 0.78, 0.70), (lx, -0.58, 0.35), m_leg, col, bevel=0.01)
+            _box(f"BenchLeg_{lx}", (0.065, 0.32, 0.40), (lx, 0.06, 0.20), m_leg, col, bevel=0.01)
+        _box("LunchBenchBack", (1.82, 0.36, 0.055), (0.0, 0.06, 0.42), m_wood, col, bevel=0.018)
+
+        # Hero table props (subtle outline so they read crisply!)
+        m_nb = make_toon_material("Mat_Notebook", "#E8EDF5", "#C4CEE0", rim_strength=0.10)
+        m_nb_cov = make_toon_material("Mat_NbCover", "#26547C", "#183752", rim_strength=0.14)
+        _box("Notebook", (0.28, 0.36, 0.026), (0.06, -0.50, 0.766), m_nb, col, out_mat=m_hero_out, bevel=0.006, rot_deg=(0, 0, 8), thickness=0.004)
+        _box("NotebookSpine", (0.028, 0.362, 0.030), (-0.075, -0.52, 0.766), m_nb_cov, col, bevel=0.004, rot_deg=(0, 0, 8))
+
+        # Movable rival cup + folded napkin (repositioned cleanly per shot in render_shot.py!)
+        m_cup = make_toon_material("Mat_RivalCup", "#F4EFE6", "#CFC6B8", rim_strength=0.16)
+        m_cup_lid = make_toon_material("Mat_CupLid", "#D9383A", "#9E2224", rim_strength=0.18)
+        m_tray = make_toon_material("Mat_Tray", "#3E4A59", "#28313D", rim_strength=0.10)
+        cup_piv = bpy.data.objects.new("RivalCup_Pivot", None)
+        cup_piv.location = (0.48, -0.58, 0.755)
+        col.objects.link(cup_piv)
+        cup_b = _cyl("RivalCupBody", 0.048, 0.135, (0.0, 0.0, 0.068), m_cup, col, out_mat=m_hero_out, segs=18, thickness=0.0045)
+        cup_b.parent = cup_piv
+        cup_l = _cyl("RivalCupLid", 0.052, 0.018, (0.0, 0.0, 0.142), m_cup_lid, col, out_mat=m_hero_out, segs=18, thickness=0.0035)
+        cup_l.parent = cup_piv
+        tray = _box("DevonTray", (0.34, 0.24, 0.018), (0.0, 0.0, 0.009), m_tray, col, out_mat=m_hero_out, bevel=0.006, thickness=0.0035)
+        tray.parent = cup_piv
+
+        m_napkin = make_toon_material("Mat_Napkin", "#FFFDF9", "#E2D9CE", rim_strength=0.12)
+        nap_piv = bpy.data.objects.new("Napkin_Pivot", None)
+        nap_piv.location = (-0.28, -0.56, 0.764)
+        col.objects.link(nap_piv)
+        nap = _box("FoldedNapkin", (0.14, 0.12, 0.014), (0.0, 0.0, 0.0), m_napkin, col, out_mat=m_hero_out, bevel=0.004, rot_deg=(0, 0, -14), thickness=0.003)
+        nap.parent = nap_piv
+
+        # Warm diagonal sunlight shaft accents for theatrical TOI look
+        _add_sunbeam_shaft("CourtBeam1", (-1.8, 1.4, 2.5), (1.8, 4.8), col, "#FFF4C8", alpha=0.06, rot_deg=(12.0, -24.0, 0.0))
+        _add_sunbeam_shaft("CourtBeam2", (2.1, 2.1, 2.6), (1.6, 4.8), col, "#FFF4C8", alpha=0.05, rot_deg=(12.0, -24.0, 0.0))
+
     return col
