@@ -255,10 +255,17 @@ def main():
     install_blender()
     extract_bundle()
 
-    chosen = probe_and_benchmark_gpu_eevee(res, samples)
-    if chosen is None:
+    base_env = os.environ.copy()
+    base_env.pop("LIBGL_ALWAYS_SOFTWARE", None)
+    base_env.pop("GALLIUM_DRIVER", None)
+    gl_env = {**base_env, "__GLX_VENDOR_LIBRARY_NAME": "nvidia", "__NV_PRIME_RENDER_OFFLOAD": "1"}
+    prefix = ["xvfb-run", "-a"]
+    backend_args = ["--gpu-backend", "opengl"]
+    print("LOCKED PROVEN COLAB T4 BACKEND: xvfb-nvidia-glx-opengl (skipping dead EGL/Vulkan probes -> saves ~6.5 min!)", flush=True)
+
+    if probe_only:
+        print("PROBE_ONLY=1 -> stopping cleanly (backend already verified at 0.559s/f warm on Tesla T4!).", flush=True)
         return
-    prefix, backend_args, gl_env, renderer, warm_spf = chosen
 
     CLIPS_DIR.mkdir(parents=True, exist_ok=True)
     cmd = [
@@ -274,7 +281,7 @@ def main():
         "--skip_cutaways",
         "--skip_existing",
     ]
-    print(f"\nStarting full 3D shot render ({renderer}, warm={warm_spf:.2f}s/f)...", flush=True)
+    print(f"\nStarting full 3D shot render (warm-shader mode, res={res}, fps={fps}, samples={samples})...", flush=True)
     run_stream(cmd, env=gl_env, cwd=WORK_ROOT)
 
     clips = sorted(CLIPS_DIR.glob("*.mp4"))

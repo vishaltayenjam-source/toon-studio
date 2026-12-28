@@ -325,7 +325,29 @@ def _pose_at(role, t, base_loc):
     }
 
 
-def render_beat(beat, ep_dir, out_dir, res_x, res_y, fps, samples, max_sec=0.0):
+_NIGHT_SWAP_MATS = (
+    "Mat_WinWood", "Mat_Curtain", "Mat_WinView",
+    "Mat_Shade", "Mat_ClockSc", "Mat_WallBed", "Mat_WallBedSide",
+)
+
+
+def _clear_scene_keep_shaders(scene, drop_mats=()):
+    """Remove scene objects/collections/meshes/lights/cameras while keeping compiled GPU shaders warm."""
+    for obj in list(bpy.data.objects):
+        bpy.data.objects.remove(obj, do_unlink=True)
+    for col in list(bpy.data.collections):
+        bpy.data.collections.remove(col)
+    for pool in (bpy.data.meshes, bpy.data.lights, bpy.data.cameras, bpy.data.curves):
+        for block in list(pool):
+            if block.users == 0:
+                pool.remove(block)
+    for mname in drop_mats:
+        mat = bpy.data.materials.get(mname)
+        if mat is not None:
+            bpy.data.materials.remove(mat, do_unlink=True)
+
+
+def render_beat(beat, ep_dir, out_dir, res_x, res_y, fps, samples, max_sec=0.0, first_beat=True, prev_night=None):
     bid = beat["id"]
     dur = beat["audio_dur_sec"] + beat.get("pre_pause_sec", 0.16)
     if max_sec > 0.0:
@@ -339,8 +361,14 @@ def render_beat(beat, ep_dir, out_dir, res_x, res_y, fps, samples, max_sec=0.0):
     recipe = _shot_recipe(beat)
     faces_dir = ep_dir / "assets" / "faces"
 
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    scene = bpy.context.scene
+    if first_beat:
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        scene = bpy.context.scene
+    else:
+        scene = bpy.context.scene
+        drop = _NIGHT_SWAP_MATS if (recipe["set"] == "bedroom" and recipe["night"] != prev_night) else ()
+        _clear_scene_keep_shaders(scene, drop_mats=drop)
+
     configure_eevee_standard(scene, res_x=res_x, res_y=res_y, fps=fps, samples=samples)
     scene.render.image_settings.color_mode = "RGB"
     scene.render.image_settings.compression = 15
@@ -369,6 +397,10 @@ def render_beat(beat, ep_dir, out_dir, res_x, res_y, fps, samples, max_sec=0.0):
             yaw_deg=yaw,
             scale=char_scale,
         )
+        # Explicitly refresh cached materials across warm beats!
+        if char_id in ("leo", "dad"):
+            set_watch_color(p, watch_hex if char_id == "leo" else "#F5B841")
+        set_expression(p, str(faces_dir / f"{expr}.png"))
         rig_entries.append((p, loc, role, expr, char_scale))
 
     cam_obj.data.dof.use_dof = True
@@ -381,6 +413,7 @@ def render_beat(beat, ep_dir, out_dir, res_x, res_y, fps, samples, max_sec=0.0):
 
     import time
     t_start = time.monotonic()
+    warm_times = []
     for fi in range(n_frames):
         t = fi / max(1, n_frames - 1)
         ease = t * t * (3.0 - 2.0 * t)
@@ -416,10 +449,25 @@ def render_beat(beat, ep_dir, out_dir, res_x, res_y, fps, samples, max_sec=0.0):
         scene.render.filepath = str(frames_dir / f"f_{fi:04d}.png")
         bpy.ops.render.render(write_still=True)
         dt_f = time.monotonic() - t_f0
+        if fi in (1, 2):
+            warm_times.append(dt_f)
+        if first_beat and fi == 0:
+            try:
+                import gpu
+                rname = gpu.platform.renderer_get()
+                print(f"GPU_RENDERER_ACTIVE: {rname}", flush=True)
+                if any(k in rname.lower() for k in ("llvmpipe", "softpipe", "swrast")):
+                    raise RuntimeError(f"Software renderer detected ({rname}); aborting to save T4 units!")
+            except ImportError:
+                pass
         if fi in (0, 1, 2) or (fi + 1) % 12 == 0 or (fi + 1) == n_frames:
             elapsed = time.monotonic() - t_start
             spf = elapsed / (fi + 1)
             print(f"  [{bid}] frame {fi + 1}/{n_frames} (this={dt_f:.2f}s, avg={spf:.2f}s/f, total={elapsed:.1f}s)", flush=True)
+        if first_beat and fi == 2 and warm_times:
+            w_avg = sum(warm_times) / len(warm_times)
+            if w_avg > 3.5:
+                raise RuntimeError(f"Warm frame time too slow ({w_avg:.2f}s/f > 3.5s/f); aborting!")
 
     # Immediately stitch beat into crisp 24fps (12fps-on-2s) MP4 and free PNG disk space
     ff = subprocess.run(
@@ -438,7 +486,7 @@ def render_beat(beat, ep_dir, out_dir, res_x, res_y, fps, samples, max_sec=0.0):
         png.unlink()
     frames_dir.rmdir()
     print(f"Rendered {clip_mp4.name} ({n_frames} src frames @ {fps}fps -> {res_x}x{res_y})", flush=True)
-    return clip_mp4
+    return clip_mp4, recipe["night"]
 
 
 def main():
@@ -451,19 +499,33 @@ def main():
     res_x, res_y = (1920, 1080) if args.res == 1080 else (960, 540)
     want = None if args.beats == "all" else {s.strip() for s in args.beats.split(",") if s.strip()}
 
-    rendered = []
+    # Group beats by (set, night) so compiled shaders stay maximally warm across all 31 shots!
+    set_order = {"bedroom": 0, "kitchen": 1, "school_gym": 2, "city_bridge": 3}
+    jobs = []
     for b in tl["beats"]:
         if want is not None and b["id"] not in want:
             continue
         if args.skip_cutaways and b.get("cutaway"):
             print(f"Skipping cutaway beat {b['id']} ({b['cutaway']})", flush=True)
             continue
+        rec = _shot_recipe(b)
+        jobs.append((set_order.get(rec["set"], 9), int(rec["night"]), b["id"], b))
+    jobs.sort(key=lambda x: (x[0], x[1], x[2]))
+
+    rendered = []
+    first_beat = True
+    prev_night = None
+    for _, _, _, b in jobs:
         target_mp4 = out_dir / f"{b['id']}.mp4"
         if args.skip_existing and target_mp4.is_file() and target_mp4.stat().st_size > 10_000:
             print(f"Skipping existing {target_mp4.name} ({target_mp4.stat().st_size // 1024} KB)", flush=True)
             rendered.append(str(target_mp4))
             continue
-        clip = render_beat(b, ep_dir, out_dir, res_x, res_y, args.fps, args.samples, args.max_sec)
+        clip, prev_night = render_beat(
+            b, ep_dir, out_dir, res_x, res_y, args.fps, args.samples, args.max_sec,
+            first_beat=first_beat, prev_night=prev_night,
+        )
+        first_beat = False
         rendered.append(str(clip))
 
     print(f"ALL DONE: {len(rendered)} clips ready in {out_dir}", flush=True)
