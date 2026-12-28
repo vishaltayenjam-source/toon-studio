@@ -26,6 +26,11 @@ on:
         required: false
         default: "all"
         type: string
+      probe_only:
+        description: "Only run the 4-frame OpenGL/Vulkan T4 speed benchmark and stop immediately"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -36,6 +41,7 @@ jobs:
   # Spends ZERO Colab T4 GPU minutes on audio!
   # ------------------------------------------------------------------
   prepare-audio-cpu:
+    if: ${{ !inputs.probe_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -80,13 +86,14 @@ jobs:
           if-no-files-found: error
 
   # ------------------------------------------------------------------
-  # JOB 2 (COLAB T4 GPU): Headless Blender 5.2 LTS EEVEE render of 31 3D beats
-  # Strict dual teardown: runtime.unassign() + colab stop in `if: always()`.
+  # JOB 2 (COLAB T4 GPU): Headless Blender 5.2 LTS EEVEE benchmark + 3D beats
+  # Strict leak-proof teardown: GNU timeout + `colab stop` FIRST (never `colab exec` on wedged kernel!).
   # ------------------------------------------------------------------
   render-t4:
     needs: prepare-audio-cpu
+    if: ${{ always() && (needs.prepare-audio-cpu.result == 'success' || needs.prepare-audio-cpu.result == 'skipped') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 95
+    timeout-minutes: 60
     env:
       SESSION_NAME: ep01-t4
     steps:
@@ -94,6 +101,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Download exact timeline.json from CPU audio job
+        if: ${{ !inputs.probe_only }}
         uses: actions/download-artifact@v4
         with:
           name: ep01-audio
@@ -101,7 +109,9 @@ jobs:
 
       - name: Stage timeline.json and build minimal code bundle
         run: |
-          cp /tmp/ep01_audio/timeline.json episodes/ep01_8min/timeline.json
+          if [ -f /tmp/ep01_audio/timeline.json ]; then
+            cp /tmp/ep01_audio/timeline.json episodes/ep01_8min/timeline.json
+          fi
           tar --exclude='__pycache__' --exclude='*.pyc' -czf /tmp/toi_bundle.tar.gz \
             toi_engine episodes/ep01_8min/script.json episodes/ep01_8min/timeline.json
           ls -lh /tmp/toi_bundle.tar.gz
@@ -124,37 +134,45 @@ jobs:
         run: |
           python3 -m pip install --upgrade --break-system-packages google-colab-cli
           colab --version || colab --help | head -n 30
-          colab exec --help | head -n 40 || true
 
-      - name: Check existing Colab sessions and quota before allocating
+      - name: Clean any leftover ep01-t4 session and check quota
         run: |
-          colab --auth=adc sessions || true
-          colab --auth=adc usage || true
+          timeout -k 5 30 colab --auth=adc sessions || true
+          timeout -k 5 30 colab --auth=adc stop -s "${SESSION_NAME}" || true
+          timeout -k 5 30 colab --auth=adc usage || true
 
       - name: Provision Colab T4 runtime (single attempt, no blind retries)
         id: alloc
         run: |
-          colab --auth=adc new -s "${SESSION_NAME}" --gpu T4
+          timeout -k 10 150 colab --auth=adc new -s "${SESSION_NAME}" --gpu T4
           echo "allocated=true" >> "${GITHUB_OUTPUT}"
-          colab --auth=adc sessions || true
+          timeout -k 5 30 colab --auth=adc sessions || true
 
       - name: Upload code bundle to Colab runtime
         run: |
-          colab --auth=adc upload -s "${SESSION_NAME}" /tmp/toi_bundle.tar.gz /content/toi_bundle.tar.gz
-          colab --auth=adc ls -s "${SESSION_NAME}" /content || true
+          timeout -k 10 120 colab --auth=adc upload -s "${SESSION_NAME}" /tmp/toi_bundle.tar.gz /content/toi_bundle.tar.gz
 
       - name: Run Blender 5.2 T4 GPU benchmark + 3D shot renders
         run: |
-          colab --auth=adc exec -s "${SESSION_NAME}" --timeout 5400 \
+          if [ "${{ inputs.probe_only }}" = "true" ]; then
+            HARD_LIMIT=600
+            PROBE_FLAG=1
+          else
+            HARD_LIMIT=2700
+            PROBE_FLAG=0
+          fi
+          timeout -k 15 "${HARD_LIMIT}" colab --auth=adc exec -s "${SESSION_NAME}" --timeout "${HARD_LIMIT}" \
             --env "RES=${{ inputs.resolution || '1080' }}" \
             --env "SAMPLES=${{ inputs.samples || '4' }}" \
             --env "FPS=${{ inputs.fps || '12' }}" \
             --env "BEATS=${{ inputs.beats || 'all' }}" \
+            --env "PROBE_ONLY=${PROBE_FLAG}" \
             -f toi_engine/colab_t4_job.py
 
       - name: Download rendered 3D clips archive
+        if: ${{ !inputs.probe_only }}
         run: |
-          colab --auth=adc download -s "${SESSION_NAME}" /content/ep01_clips.tar.gz /tmp/ep01_clips.tar.gz
+          timeout -k 10 300 colab --auth=adc download -s "${SESSION_NAME}" /content/ep01_clips.tar.gz /tmp/ep01_clips.tar.gz
           ls -lh /tmp/ep01_clips.tar.gz
           tar -tzf /tmp/ep01_clips.tar.gz | sort
           COUNT=$(tar -tzf /tmp/ep01_clips.tar.gz | wc -l)
@@ -164,19 +182,17 @@ jobs:
         if: always()
         run: |
           if [ -f /tmp/adc.json ]; then
-            echo "Running explicit runtime.unassign() inside ${SESSION_NAME}..."
-            printf 'from google.colab import runtime\ntry:\n    runtime.unassign()\n    print("runtime.unassign() called")\nexcept Exception as e:\n    print("runtime.unassign() note:", e)\n' \
-              | colab --auth=adc exec -s "${SESSION_NAME}" --timeout 45 || true
-            echo "Stopping Colab session ${SESSION_NAME}..."
-            colab --auth=adc stop -s "${SESSION_NAME}" || true
+            echo "Stopping Colab session ${SESSION_NAME} directly (no hanging exec)..."
+            timeout -k 5 45 colab --auth=adc stop -s "${SESSION_NAME}" || true
             echo "Post-teardown active sessions:"
-            colab --auth=adc sessions || true
-            colab --auth=adc usage || true
+            timeout -k 5 30 colab --auth=adc sessions || true
+            timeout -k 5 30 colab --auth=adc usage || true
             shred -u /tmp/adc.json 2>/dev/null || rm -f /tmp/adc.json
             echo "ADC credentials scrubbed."
           fi
 
       - name: Upload rendered 3D clips artifact
+        if: ${{ !inputs.probe_only }}
         uses: actions/upload-artifact@v4
         with:
           name: ep01-clips
@@ -189,7 +205,7 @@ jobs:
   # ------------------------------------------------------------------
   assemble-and-publish:
     needs: [prepare-audio-cpu, render-t4]
-    if: ${{ (inputs.beats || 'all') == 'all' }}
+    if: ${{ !inputs.probe_only && (inputs.beats || 'all') == 'all' }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:

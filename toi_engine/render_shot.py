@@ -412,12 +412,14 @@ def render_beat(beat, ep_dir, out_dir, res_x, res_y, fps, samples, max_sec=0.0):
             else:
                 set_expression(p, str(faces_dir / f"{base_expr}.png"))
 
+        t_f0 = time.monotonic()
         scene.render.filepath = str(frames_dir / f"f_{fi:04d}.png")
         bpy.ops.render.render(write_still=True)
-        if (fi + 1) % 24 == 0 or (fi + 1) == n_frames:
+        dt_f = time.monotonic() - t_f0
+        if fi in (0, 1, 2) or (fi + 1) % 12 == 0 or (fi + 1) == n_frames:
             elapsed = time.monotonic() - t_start
             spf = elapsed / (fi + 1)
-            print(f"  [{bid}] frame {fi + 1}/{n_frames} ({elapsed:.1f}s, {spf:.2f}s/f)", flush=True)
+            print(f"  [{bid}] frame {fi + 1}/{n_frames} (this={dt_f:.2f}s, avg={spf:.2f}s/f, total={elapsed:.1f}s)", flush=True)
 
     # Immediately stitch beat into crisp 24fps (12fps-on-2s) MP4 and free PNG disk space
     ff = subprocess.run(
